@@ -1,0 +1,201 @@
+using EmbyRemotePlayer.Models;
+using EmbyRemotePlayer.Services;
+using LibVLCSharp.Shared;
+using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
+
+namespace EmbyRemotePlayer.Views.Pages;
+
+/// <summary>
+/// PlayerPage · 轨道与上报分部（partial）。
+/// 音轨/字幕/速度/音量与静音，用户播放偏好策略加载，以及 Emby 播放进度上报
+/// （Started / Progress / Stopped 的安全封装，失败永不中断播放）。
+/// </summary>
+public partial class PlayerPage
+{
+    private void ToggleMute()
+    {
+        _mediaPlayer.Mute = !_mediaPlayer.Mute;
+        UpdateMuteButton();
+        _ = ReportProgressSafeAsync("VolumeChange");
+        ShowPlaybackChrome();
+    }
+
+    private void UpdateMuteButton()
+    {
+        if (MuteButton is null || VolumeWaveSmall is null || VolumeWaveLarge is null || VolumeMuteSlash is null) return;
+        var volume = Math.Clamp(_mediaPlayer.Volume, 0, 100);
+        var muted = _mediaPlayer.Mute || volume <= 0;
+        _viewModel.IsMuted = muted;
+        VolumeMuteSlash.Visibility = muted ? Visibility.Visible : Visibility.Collapsed;
+        VolumeWaveSmall.Visibility = muted ? Visibility.Collapsed : Visibility.Visible;
+        VolumeWaveLarge.Visibility = !muted && volume >= 45 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyVolumeFromViewModel(double value)
+    {
+        if (_closing) return;
+        _mediaPlayer.Volume = (int)Math.Clamp(value, 0, 100);
+        if (value > 0 && _mediaPlayer.Mute) _mediaPlayer.Mute = false;
+        UpdateMuteButton();
+    }
+
+
+    private void VolumeSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _viewModel.BeginInteraction();
+        ShowPlaybackChrome();
+    }
+
+    private async void VolumeSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _settings.PreferredVolume = Math.Clamp(_mediaPlayer.Volume, 0, 100);
+        _saveSettings();
+        await ReportProgressSafeAsync("VolumeChange");
+        _viewModel.EndInteraction();
+        ShowPlaybackChrome();
+    }
+
+    private void VolumeSlider_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        _viewModel.EndInteraction();
+        ShowPlaybackChrome();
+    }
+
+    private void VolumeSlider_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        var step = Math.Abs(e.Delta) >= 120 ? 5 : Math.Max(1, (int)Math.Round(Math.Abs(e.Delta) / 24d));
+        _viewModel.Volume = Math.Clamp(_viewModel.Volume + (e.Delta > 0 ? step : -step), 0, 100);
+        _settings.PreferredVolume = _mediaPlayer.Volume;
+        _saveSettings();
+        ShowPlaybackChrome();
+        e.Handled = true;
+    }
+
+    private void RefreshTracks()
+    {
+        try
+        {
+            _updatingAudioTracks = true;
+            var embyAudio = _plan.MediaSource.MediaStreams.Where(s => string.Equals(s.Type, "Audio", StringComparison.OrdinalIgnoreCase)).OrderBy(s => s.Index).ToList();
+            var audio = _mediaPlayer.AudioTrackDescription.Select((track, index) =>
+            {
+                var stream = index < embyAudio.Count ? embyAudio[index] : null;
+                var name = !string.IsNullOrWhiteSpace(stream?.DisplayTitle) ? stream!.DisplayTitle! : !string.IsNullOrWhiteSpace(track.Name) ? track.Name! : $"音轨 {track.Id}";
+                return new TrackOption(track.Id, name, stream?.Index);
+            }).ToList();
+            AudioTracksComboBox.ItemsSource = audio;
+            var selected = audio.FirstOrDefault(t => t.EmbyStreamIndex == _selectedAudioStreamIndex) ?? audio.FirstOrDefault(t => t.Id == _mediaPlayer.AudioTrack) ?? audio.FirstOrDefault();
+            AudioTracksComboBox.SelectedItem = selected;
+            if (selected?.EmbyStreamIndex is int streamIndex) _selectedAudioStreamIndex = streamIndex;
+            AudioTracksComboBox.Visibility = Math.Max(audio.Count, embyAudio.Count) > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex) { LogService.Warning("Unable to enumerate audio tracks.", ex); }
+        finally { _updatingAudioTracks = false; }
+
+        try
+        {
+            _updatingSubtitleTracks = true;
+            var embySubs = _plan.MediaSource.MediaStreams.Where(s => string.Equals(s.Type, "Subtitle", StringComparison.OrdinalIgnoreCase)).OrderBy(s => s.Index).ToList();
+            var subtitleIndex = 0;
+            var subtitles = _mediaPlayer.SpuDescription.Select(track =>
+            {
+                if (track.Id == -1) return new TrackOption(-1, "关闭字幕", null);
+                var stream = subtitleIndex < embySubs.Count ? embySubs[subtitleIndex++] : null;
+                var name = !string.IsNullOrWhiteSpace(stream?.DisplayTitle) ? stream!.DisplayTitle! : !string.IsNullOrWhiteSpace(track.Name) ? track.Name! : $"字幕 {track.Id}";
+                return new TrackOption(track.Id, name, stream?.Index);
+            }).ToList();
+            if (subtitles.All(t => t.Id != -1)) subtitles.Insert(0, new TrackOption(-1, "关闭字幕", null));
+            SubtitleTracksComboBox.ItemsSource = subtitles;
+            var selected = _selectedSubtitleStreamIndex is int wanted ? subtitles.FirstOrDefault(t => t.EmbyStreamIndex == wanted) : subtitles.FirstOrDefault(t => t.Id == -1);
+            selected ??= subtitles.FirstOrDefault(t => t.Id == _mediaPlayer.Spu) ?? subtitles.FirstOrDefault();
+            SubtitleTracksComboBox.SelectedItem = selected;
+            _selectedSubtitleStreamIndex = selected?.Id == -1 ? null : selected?.EmbyStreamIndex ?? _selectedSubtitleStreamIndex;
+            SubtitleTracksComboBox.Visibility = embySubs.Count > 0 || subtitles.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch (Exception ex) { LogService.Warning("Unable to enumerate subtitle tracks.", ex); }
+        finally { _updatingSubtitleTracks = false; }
+    }
+
+    private async void AudioTracksComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingAudioTracks || AudioTracksComboBox.SelectedItem is not TrackOption option) return;
+        _mediaPlayer.SetAudioTrack(option.Id);
+        if (option.EmbyStreamIndex is int streamIndex) _selectedAudioStreamIndex = streamIndex;
+        await ReportProgressSafeAsync("AudioTrackChange");
+        ShowPlaybackChrome();
+    }
+
+    private async void SubtitleTracksComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingSubtitleTracks || SubtitleTracksComboBox.SelectedItem is not TrackOption option) return;
+        _mediaPlayer.SetSpu(option.Id);
+        _selectedSubtitleStreamIndex = option.Id == -1 ? null : option.EmbyStreamIndex;
+        await ReportProgressSafeAsync("SubtitleTrackChange");
+        ShowPlaybackChrome();
+    }
+
+    private void SpeedComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SpeedComboBox.SelectedItem is not SpeedOption option) return;
+        _settings.PlaybackSpeed = option.Value;
+        SpeedComboBox.Tag = option.Value == 1.0 ? "1.0×" : $"{option.Value:0.##}×";
+        if (_settings.RememberPlaybackSpeed) _saveSettings();
+        ApplyPlaybackSpeed();
+        ShowPlaybackChrome();
+    }
+
+    private void ApplyPlaybackSpeed()
+    {
+        if (SpeedComboBox.SelectedItem is SpeedOption option) _mediaPlayer.SetRate((float)option.Value);
+    }
+
+    private async Task LoadUserPlaybackPreferencesAsync()
+    {
+        try
+        {
+            var cached = _api.CurrentUser;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var user = cached ?? await _api.GetCurrentUserAsync(timeout.Token).ConfigureAwait(false);
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _autoPlayNextEpisode = user.Configuration?.EnableNextEpisodeAutoPlay ?? true;
+                _allowTranscodingByPolicy = user.Policy?.EnableVideoPlaybackTranscoding != false;
+                ApplyCapabilityVisibility();
+            });
+        }
+        catch (Exception ex) { LogService.Warning("Unable to load playback preferences; using media capabilities only.", ex); }
+    }
+
+    private Task ReportStartedSafeAsync() => SafeReportAsync(() => _api.ReportPlaybackStartedAsync(CreateReport()));
+    private Task ReportProgressSafeAsync(string eventName) => _closing ? Task.CompletedTask : SafeReportAsync(() => _api.ReportPlaybackProgressAsync(CreateReport(eventName)));
+
+    private async Task ReportStoppedSafeAsync(PlaybackPlan plan, long positionTicks, PlaybackMethod method)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            await _api.ReportPlaybackStoppedAsync(new PlaybackReport(plan.Item.Id, plan.MediaSource.Id ?? plan.Item.Id, plan.PlaySessionId,
+                Math.Max(0, positionTicks), false, _mediaPlayer.Mute, Math.Clamp(_mediaPlayer.Volume, 0, 100), method, "Stop",
+                _selectedAudioStreamIndex, _selectedSubtitleStreamIndex), timeout.Token);
+        }
+        catch { }
+    }
+
+    private static async Task SafeReportAsync(Func<Task> action)
+    {
+        try { await action(); } catch { }
+    }
+
+    private PlaybackReport CreateReport(string? eventName = null) => new(
+        _plan.Item.Id,
+        _plan.MediaSource.Id ?? _plan.Item.Id,
+        _plan.PlaySessionId,
+        GetCurrentPositionTicks(),
+        !_mediaPlayer.IsPlaying,
+        _mediaPlayer.Mute,
+        Math.Clamp(_mediaPlayer.Volume, 0, 100),
+        _method,
+        eventName,
+        _selectedAudioStreamIndex,
+        _selectedSubtitleStreamIndex);
+}

@@ -2,6 +2,16 @@
 
 Windows 桌面级 Emby 媒体客户端，基于 .NET 8、WPF 与 LibVLCSharp 构建。
 
+## v0.11.0.0 — 页面化 UI 骨架重设计
+- **架构**：主窗口推翻为「壳 + 页面路由」——`MainWindow` 只保留顶栏 / 图标导航轨 / 全局遮罩与路由器职责，业务全部下沉到 `Views/Pages/` 四个页面控件（ConnectPage 服务器+登录合一、HomePage、BrowsePage、DetailPage）；卡片模板提取为共享字典 `MediaCardTemplates.xaml(.cs)`（x:Class 事件后置突破合并字典限制）。
+- **交互骨架**：搜索升级为顶栏常驻（Ctrl+F/K 全局唤起）；返回按钮统一入顶栏；68px 图标导航轨可展开；连接页改为左右分屏（品牌面板 + 列表/登录双态）。
+- **仓库瘦身**：清理 dist/.vscode/.zcode/.github/旧入口脚本，根目录只保留唯一启动入口 `启动.cmd`。
+
+## v0.10.0.0 — Aurora 全面重构
+- **架构分层**：`MainWindow`（3335 行）与 `PlayerWindow`（2872 行）上帝类拆分为职责明确的 partial 文件；`EmbyApiClient` 拆为 Core/Catalog/Home/Playback 四个分部，新增 `EmbyEndpoints` 端点集中构建器；滚动阻尼提取为可复用组件。功能与行为 100% 保留。
+- **主题系统**：新增 `Themes/` 四个资源字典（Palette / Geometry / Controls / PlayerControls），`App.xaml` 收缩为合并字典入口。
+- **视觉改版**：Aurora Cinema 设计系统 —— 深空黑曜石底 + 极光蓝紫渐变（#4D8DFF → #8A6CFF），卡片、侧边栏、Hero、详情页与播放器 OSD 全套刷新。
+
 ## v0.9.0.1 — 播放链路与稳定性热修复
 - **数据层过滤**：针对特定代理源将未刮削电影暴露为“真实 Movie + Folder 壳”导致 410 的问题，查询强制使用 `Recursive=true + IncludeItemTypes=Movie,Series` 类型化过滤。
 - **逻辑层下钻**：新增 `ResolvePlayableItemAsync`，点击非直接可播条目自动递归解析到首个可播视频，杜绝抛出不可播放异常。
@@ -195,24 +205,20 @@ Windows 桌面 Emby 客户端，基于 .NET 8、WPF、LibVLCSharp。
 - 有界内存 LRU + 磁盘缓存；
 - 大列表只创建当前需要的 WPF 卡片。
 
-## 构建 / 运行 / 打包 / 验证
+## 构建 / 运行
 
-需要 Windows x64 和 .NET 8 SDK。日常开发用一站式工具（双击 `dev.cmd` 进入菜单，或命令行）：
+需要 Windows x64 和 .NET 8 SDK。**仓库唯一入口：双击根目录 `启动.cmd`** ——
+它执行增量构建（无改动约 2 秒）后直接启动应用；改完代码想看效果，同样双击即可。
+
+命令行等价操作：
 
 ```text
-powershell -ExecutionPolicy Bypass -File dev.ps1 watch    # 实时开发：保存即生效（推荐）
-powershell -ExecutionPolicy Bypass -File dev.ps1 build    # 编译 Release
-powershell -ExecutionPolicy Bypass -File dev.ps1 run      # 编译并运行开发版
-powershell -ExecutionPolicy Bypass -File dev.ps1 pack     # 打包 win-x64 自包含 + dist\ zip
-powershell -ExecutionPolicy Bypass -File dev.ps1 verify   # 验证产物：文件/版本/LibVLC/冒烟启动
-powershell -ExecutionPolicy Bypass -File dev.ps1 clean    # 清理 bin/obj/publish/dist
+dotnet build src/EmbyRemotePlayer/EmbyRemotePlayer.csproj -c Release   # 增量构建
+artifacts\bin\EmbyRemotePlayer\release\EmbyRemotePlayer.exe            # 直接启动
 ```
 
-- 「改完代码如何立即看到效果」的完整说明（含 watch 热重载行为、三个输出目录的区别、常见坑排查）见 **[docs/开发工作流.md](docs/开发工作流.md)**。
-- 打包产物：`publish\win-x64\EmbyRemotePlayer.exe`；分发 zip 自动生成在 `dist\EmbyRemotePlayer-v<版本>-win-x64.zip`。
-- verify 会启动打包后的 exe 并保持 8 秒确认不崩溃（冒烟测试），随后自动关闭；publish 目录版本过期时会自动重新打包。
-- 分发或拷贝时必须保留整个 `publish\win-x64` 目录（含全部 DLL 和 LibVLC 文件）。
-- 旧入口 `build.ps1` / `publish-win-x64.cmd` 仍然可用。
+- 构建产物位于 `artifacts\bin\EmbyRemotePlayer\release\`；分发时必须保留该目录整体（含全部 DLL 与 `libvlc\` 原生库）。
+- 开发热重载可用 `dotnet watch --project src/EmbyRemotePlayer`（WPF 热重载支持 XAML 热更新）。
 
 ## 本地数据
 

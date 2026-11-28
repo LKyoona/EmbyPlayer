@@ -1,0 +1,71 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- =================================================================== -->
+    <!-- Aurora Cinema Design Tokens                                          -->
+    <!-- 深空黑曜石底 + 克制的青瓷强调色 + 清晰的内容层级                        -->
+    <!-- =================================================================== -->
+
+    <Color x:Key="PageColor">#FF07080C</Color>
+    <Color x:Key="SurfaceColor">#FF10141C</Color>
+    <Color x:Key="SurfaceAltColor">#FF171C26</Color>
+    <Color x:Key="TextColor">#FFF5F7FA</Color>
+    <Color x:Key="TextMutedColor">#FFB8C2CF</Color>
+    <Color x:Key="BorderColor">#16FFFFFF</Color>
+    <Color x:Key="AccentColor">#FF62B9BB</Color>
+    <Color x:Key="AccentHoverColor">#FF86CDCE</Color>
+    <Color x:Key="AccentAltColor">#FF62B9BB</Color>
+    <Color x:Key="SuccessColor">#FF33D57E</Color>
+    <Color x:Key="DangerColor">#FFFF5A52</Color>
+    <Color x:Key="WarningColor">#FFFFB347</Color>
+
+    <SolidColorBrush x:Key="PageBrush" Color="{StaticResource PageColor}"/>
+    <SolidColorBrush x:Key="GlassBrush" Color="#ED10141C"/>
+    <SolidColorBrush x:Key="GlassBrightBrush" Color="#14FFFFFF"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource AccentHoverColor}"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}"/>
+    <SolidColorBrush x:Key="SurfaceAltBrush" Color="{StaticResource SurfaceAltColor}"/>
+    <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}"/>
+    <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}"/>
+
+    <!-- 青瓷强调色：仅用于进度、高亮条与强调图形 -->
+    <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#FF3C838C" Offset="0"/>
+        <GradientStop Color="#FF4B9298" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="AccentGradientHoverBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#FF549CA4" Offset="0"/>
+        <GradientStop Color="#FF64ACB1" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="NavActiveBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#245EAEB2" Offset="0"/>
+        <GradientStop Color="#185EAEB2" Offset="1"/>
+    </LinearGradientBrush>
+    <RadialGradientBrush x:Key="AccentGlowBrush">
+        <GradientStop Color="#1862B9BB" Offset="0"/>
+        <GradientStop Color="#0062B9BB" Offset="1"/>
+    </RadialGradientBrush>
+
+    <!-- 主界面纵向纵深底：顶部微亮蓝调，向下沉入纯黑 -->
+    <LinearGradientBrush x:Key="MainBackdropBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF0B0D14" Offset="0"/>
+        <GradientStop Color="#FF07080C" Offset="0.45"/>
+        <GradientStop Color="#FF050609" Offset="1"/>
+    </LinearGradientBrush>
+
+    <DropShadowEffect x:Key="CardShadow" BlurRadius="36" ShadowDepth="12" Direction="270" Opacity="0.5" Color="#000000"/>
+    <DropShadowEffect x:Key="GlassShadow" BlurRadius="56" ShadowDepth="14" Direction="270" Opacity="0.62" Color="#000000"/>
+    <DropShadowEffect x:Key="AccentGlow" BlurRadius="22" ShadowDepth="0" Opacity="0.45" Color="#62B9BB"/>
+    <DropShadowEffect x:Key="PlayerTextShadow" BlurRadius="12" ShadowDepth="1" Opacity="0.85" Color="#000000"/>
+    <CubicEase x:Key="CardEase" EasingMode="EaseOut"/>
+
+    <!-- Typography：MiSans（GitHub 开源分字重 TTF 内嵌，Regular/Medium/Semibold/Bold 四字重）
+         圆润现代的中文黑体，配 Segoe UI 作缺字回退。字体经 pack URI 嵌入，无系统安装依赖。 -->
+    <FontFamily x:Key="AppFontFamily">pack://application:,,,/Fonts/#MiSans, Segoe UI, HarmonyOS Sans SC, Microsoft YaHei UI, sans-serif</FontFamily>
+    <FontFamily x:Key="AppTitleFontFamily">pack://application:,,,/Fonts/#MiSans, Segoe UI, HarmonyOS Sans SC, Microsoft YaHei UI, sans-serif</FontFamily>
+</ResourceDictionary>

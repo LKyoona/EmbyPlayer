@@ -8,6 +8,20 @@ namespace EmbyRemotePlayer;
 
 public partial class App : Application
 {
+    static App()
+    {
+        // Apply the same defaults to template-generated text and explicit styles.
+        // Never cache the window, scrolling panel or native video surface.
+        var cache = new BitmapCache(2) { EnableClearType = false };
+        cache.Freeze();
+        foreach (var type in new[] { typeof(TextBlock), typeof(TextBox), typeof(PasswordBox) })
+        {
+            UIElement.CacheModeProperty.OverrideMetadata(type, new UIPropertyMetadata(cache));
+            RenderOptions.BitmapScalingModeProperty.OverrideMetadata(type,
+                new FrameworkPropertyMetadata(BitmapScalingMode.HighQuality));
+        }
+    }
+
     private int _showingUnhandledException;
 
     private void SuppressScrollBarContextMenu(object sender, MouseButtonEventArgs e)
@@ -20,6 +34,14 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
+        // 滚动条右键菜单禁用：合并字典样式无法携带 EventSetter，改用类级路由处理器，
+        // 对全部 ScrollBar（含模板内部实例）生效，行为与旧 EventSetter 完全一致。
+        EventManager.RegisterClassHandler(
+            typeof(System.Windows.Controls.Primitives.ScrollBar),
+            System.Windows.Controls.Primitives.ScrollBar.PreviewMouseRightButtonDownEvent,
+            new MouseButtonEventHandler(SuppressScrollBarContextMenu),
+            handledEventsToo: true);
 
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
         LogService.Info($"Application starting. Version={version}; OS={Environment.OSVersion}; Runtime={Environment.Version}; 64Bit={Environment.Is64BitProcess}.");

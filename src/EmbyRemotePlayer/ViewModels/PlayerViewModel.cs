@@ -196,6 +196,12 @@ public sealed class PlayerViewModel : NotifyObject, IDisposable
             _autoHideTimer.Start();
             return;
         }
+        // Netflix 行为：暂停时控制栏常驻（用户大概率要做调整），仅播放中才自动隐藏
+        if (!IsPlaying)
+        {
+            IsControlsVisible = true;
+            return;
+        }
         IsControlsVisible = false;
     }
 

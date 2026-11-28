@@ -1,0 +1,40 @@
+<UserControl x:Class="EmbyRemotePlayer.Views.Pages.BrowsePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             TextElement.FontFamily="{StaticResource AppFontFamily}"
+             TextOptions.TextFormattingMode="Ideal"
+
+             TextOptions.TextHintingMode="Fixed"
+             UseLayoutRounding="True" SnapsToDevicePixels="True">
+
+    <ScrollViewer x:Name="BrowseScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  PanningMode="VerticalOnly" PreviewMouseWheel="VerticalScroll_PreviewMouseWheel"
+                  ScrollChanged="BrowseScroll_ScrollChanged">
+        <StackPanel Margin="56,14,56,72">
+            <!-- 工具条：返回 + 结果计数 -->
+            <Border Background="#D90D0D0F" BorderBrush="#20FFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,22">
+                <Grid>
+                    <Button x:Name="BrowseBackButton" Style="{StaticResource TextButton}" Click="BrowseBackButton_Click" Visibility="Collapsed" HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="{StaticResource GeoArrowLeft}" Stretch="Uniform" Width="15" Height="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="返回" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Border HorizontalAlignment="Right" Background="#244D8DFF" BorderBrush="#554D8DFF" BorderThickness="1" CornerRadius="10" Padding="12,6">
+                        <TextBlock x:Name="BrowseStatusText" Foreground="#FFD6EBFF" FontSize="14" FontWeight="SemiBold"/>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 普通网格（海报 / 横版由内容决定） -->
+            <ItemsControl x:Name="BrowseItemsControl" ItemTemplate="{StaticResource PosterCardTemplate}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <!-- 搜索 / 混合列表的分类型分组 -->
+            <StackPanel x:Name="SearchSectionsStack" Visibility="Collapsed"/>
+
+            <TextBlock x:Name="BrowseEmptyText" Text="这里还没有内容" Foreground="White" FontSize="16" HorizontalAlignment="Center" Margin="0,70,0,0" Visibility="Collapsed"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

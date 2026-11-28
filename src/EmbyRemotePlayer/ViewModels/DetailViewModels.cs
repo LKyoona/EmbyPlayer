@@ -25,3 +25,6 @@ public sealed record DetailChapterViewModel(string Name, string TimeText, long S
 public sealed record DetailLinkViewModel(string Name, string Url);
 public sealed record DetailInfoRow(string Label, string Value);
 public sealed record DetailStreamViewModel(string Title, string Subtitle);
+
+/// <summary>条目页元数据胶囊（年份 / 评分 / 时长 / 分辨率 / 类型…），评分等强调项可覆写配色。</summary>
+public sealed record DetailChipViewModel(string Text, string Fore = "#FFD5DDE6", string Background = "#14FFFFFF", string Border = "#24FFFFFF");
