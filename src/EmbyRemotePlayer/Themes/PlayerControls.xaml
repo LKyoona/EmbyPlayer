@@ -26,12 +26,15 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Hit" Width="{TemplateBinding Width}" Height="{TemplateBinding Height}"
-                            CornerRadius="21" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                            CornerRadius="21" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Hit" Property="Background" Value="#25FFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Hit" Property="BorderBrush" Value="#80FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Hit" Property="Background" Value="#38FFFFFF"/>
@@ -45,9 +48,7 @@
         </Setter>
     </Style>
 
-    <!-- Netflix 式主播放按钮：裸图标，悬停浮现柔和圆底 -->
-    <!-- Netflix 式主播放按钮：纯裸图标，无悬浮圆底（三角形的视觉错觉会让圆底里的图标永远“看着不居中”）；
-         悬停反馈改为图标提亮，按下为轻微透明 -->
+    <!-- Primary playback action: stable glyph and keyboard focus feedback. -->
     <Style x:Key="AppleTvPlayButton" TargetType="Button">
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="Background" Value="Transparent"/>
@@ -60,15 +61,12 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Grid Width="{TemplateBinding Width}" Height="{TemplateBinding Height}" Background="Transparent" SnapsToDevicePixels="True">
+                    <Border x:Name="PlayHit" Width="{TemplateBinding Width}" Height="{TemplateBinding Height}" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="22" SnapsToDevicePixels="True">
                         <ContentPresenter x:Name="Icon" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="White"/>
-                    </Grid>
+                    </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Opacity" Value="0.85"/>
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter Property="Opacity" Value="0.6"/>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="PlayHit" Property="BorderBrush" Value="#80FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.32"/>
@@ -314,13 +312,18 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
-                    <Grid Height="24" Background="Transparent">
+                    <Border x:Name="VolumeFocus" Height="24" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5">
                         <Track x:Name="PART_Track" Height="18" VerticalAlignment="Center" IsDirectionReversed="False">
                             <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource VolumeDecreaseTrackButton}" Command="{x:Static Slider.DecreaseLarge}"/></Track.DecreaseRepeatButton>
                             <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource VolumeIncreaseTrackButton}" Command="{x:Static Slider.IncreaseLarge}"/></Track.IncreaseRepeatButton>
                             <Track.Thumb><Thumb Style="{StaticResource VolumeThumb}"/></Track.Thumb>
                         </Track>
-                    </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="VolumeFocus" Property="BorderBrush" Value="#80FFFFFF"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

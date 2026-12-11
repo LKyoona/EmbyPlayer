@@ -89,19 +89,7 @@ public partial class PlayerPage
             var elapsed = DateTime.UtcNow - _videoClickDownUtc;
             if (overVideoHandle && !interactive && !overSeek && distanceSquared <= 100 && elapsed <= TimeSpan.FromMilliseconds(650))
             {
-                // YouTube 式单击/双击判定：单击 = 播放/暂停（260ms 延迟），双击 = 全屏切换
-                var sinceLast = (DateTime.UtcNow - _lastVideoClickUtc).TotalMilliseconds;
-                _lastVideoClickUtc = DateTime.UtcNow;
-                if (sinceLast <= 320)
-                {
-                    _pendingClickTimer?.Stop();
-                    ToggleFullscreen();
-                }
-                else
-                {
-                    _pendingClickTimer?.Stop();
-                    _pendingClickTimer?.Start();
-                }
+                TogglePlayback(showGesture: true);
                 ShowPlaybackChrome();
             }
             _videoClickCandidate = false;
@@ -444,7 +432,7 @@ public partial class PlayerPage
         _viewModel.EndInteraction();
         // A ComboBox keeps keyboard focus after mouse selection. Clear it so the next arrow/space
         // keystroke returns to player shortcuts instead of silently changing a selector value.
-        Keyboard.ClearFocus();
+        Focus();
         _viewModel.NotifyPointerActivity();
     }
 
@@ -543,8 +531,11 @@ public partial class PlayerPage
         UseAeroCaptionButtons = false
     };
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) => HandlePlaybackKey(e);
+
+    internal void HandlePlaybackKey(KeyEventArgs e)
     {
+        if (_closing) return;
         // Keep selector navigation predictable: when a popup is open, its arrows/Enter belong to
         // the menu. Escape closes the menu before it is allowed to affect fullscreen/panels.
         if (IsAnySelectorPopupOpen())
@@ -586,6 +577,12 @@ public partial class PlayerPage
         var shift = (modifiers & ModifierKeys.Shift) != 0;
         if ((modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return;
 
+        // Tab-focused controls should retain their standard keyboard interaction.
+        if (!shift && VolumeSlider.IsKeyboardFocusWithin && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
+            return;
+        if (!shift && Keyboard.FocusedElement is Button && e.Key == Key.Space)
+            return;
+
         // YouTube-style speed stepping uses Shift+, / Shift+. (< / >).
         if (shift && e.Key == Key.OemComma)
         {
@@ -625,7 +622,7 @@ public partial class PlayerPage
                 case Key.Space:
                 case Key.Return:
                 case Key.K:
-                    _viewModel.TogglePlaybackCommand.Execute(null);
+                    if (!e.IsRepeat) _viewModel.TogglePlaybackCommand.Execute(null);
                     e.Handled = true;
                     break;
 
@@ -650,7 +647,7 @@ public partial class PlayerPage
                     e.Handled = true;
                     break;
                 case Key.M:
-                    _viewModel.ToggleMuteCommand.Execute(null);
+                    if (!e.IsRepeat) _viewModel.ToggleMuteCommand.Execute(null);
                     e.Handled = true;
                     break;
 

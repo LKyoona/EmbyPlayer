@@ -105,10 +105,27 @@ public partial class PlayerPage
             StartMedia(_plan.DirectUri, GetDirectMethod(), absoluteStartTicks);
     }
 
+    private CachedMediaInput? _cachedInput;
+    private Uri? _cacheBypassUri;
+
+    private bool CanCacheDirectMedia(Uri uri, PlaybackMethod method) =>
+        method != PlaybackMethod.Transcode && uri != _cacheBypassUri
+        && uri.Scheme is "http" or "https"
+        && _plan.MediaSource.Container?.ToLowerInvariant() is "mp4" or "mkv" or "mov" or "avi" or "webm" or "m4v";
+
+    private void ReleaseCachedInput()
+    {
+        if (_cachedInput is not { } input) return;
+        _cachedInput = null;
+        LogService.Info($"Direct media cache closed: reused ranges={input.CacheHits}; network bytes={input.NetworkBytes}.");
+        input.Dispose();
+    }
+
     private void StartMedia(Uri uri, PlaybackMethod method, long absoluteStartTicks)
     {
         _mediaGeneration++;
         _playingObserved = false;
+        _pauseRequested = _pauseAfterMediaStart;
         _bufferingPercent = 0f;
         _defaultExternalSubtitleAttached = false;
         ResetNetworkTelemetry();
@@ -118,12 +135,24 @@ public partial class PlayerPage
         // Do not let that stale native callback advance the fallback chain for the new stream.
         _acceptFailureEventsAfterUtc = DateTime.UtcNow.AddMilliseconds(850);
         _deferredFailureGeneration = -1;
-        _mediaPlayer.Stop();
-        _media?.Dispose();
+        if (_media is not null)
+        {
+            _cachedInput?.Cancel();
+            _mediaPlayer.Stop();
+            _mediaPlayer.Media = null;
+            _media.Dispose();
+            ReleaseCachedInput();
+        }
+        _lastPositionTicks = Math.Max(0, absoluteStartTicks);
         // FromLocation explicitly routes through VLC's network access layer. The Uri
         // convenience overload has historically been ambiguous about file-vs-network
         // handling and rendered UNC-ish MRLs for http URLs in some 3.x builds.
-        _media = new Media(_libVlc, uri.AbsoluteUri, FromType.FromLocation);
+        if (CanCacheDirectMedia(uri, method))
+        {
+            _cachedInput = new CachedMediaInput(uri, _plan.MediaSource.RequiredHttpHeaders);
+            _media = new Media(_libVlc, _cachedInput);
+        }
+        else _media = new Media(_libVlc, uri.AbsoluteUri, FromType.FromLocation);
 
         _activeNetworkCachingMilliseconds = GetAdaptiveNetworkCachingMilliseconds(method);
         _media.AddOption($":network-caching={_activeNetworkCachingMilliseconds}");
@@ -149,6 +178,7 @@ public partial class PlayerPage
         _streamBaseTicks = method == PlaybackMethod.Transcode ? Math.Max(0, absoluteStartTicks) : 0;
         _pendingSeekTicks = method == PlaybackMethod.Transcode ? 0 : Math.Max(0, absoluteStartTicks);
         ModeText.Text = method == PlaybackMethod.Transcode ? "转码" : method == PlaybackMethod.DirectStream ? "直连" : "原画";
+        ModeText.ToolTip = _cachedInput is null ? null : "直连内存缓存：最多 96 MiB，退出播放后释放";
         ShowLoading(method == PlaybackMethod.Transcode ? "正在准备兼容播放…" : "正在加载视频…",
             $"{ModeText.Text} · 正在建立媒体流");
 
@@ -258,42 +288,48 @@ public partial class PlayerPage
             if (_closing) return;
             _bufferingPercent = cache;
             UpdateBufferVisualization();
-            if (cache < 99.5f)
+            if (cache < 99.5f && (!_playingObserved || !_seekCommitInProgress))
                 ShowLoading("正在缓冲…", "网络波动，正在补充播放数据", cache);
-            else if (_playingObserved)
+            else if (cache >= 99.5f && _playingObserved)
                 HideLoading();
         }));
     }
 
     private void MediaPlayer_Playing(object? sender, EventArgs e)
     {
-        Dispatcher.BeginInvoke(new Action(async () =>
+        var generation = _mediaGeneration;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(async () =>
         {
-            if (_closing) return;
+            if (_closing || generation != _mediaGeneration) return;
+            var firstPlay = !_playingObserved;
             _playingObserved = true;
             _bufferingPercent = 100f;
             _startupTimer.Stop();
-            SetPlayPauseVisual(isPlaying: true);
+            SetPlayPauseVisual(isPlaying: !_pauseRequested);
             HideLoading();
             UpdateBufferVisualization();
+            if (!firstPlay) return;
+
+            ApplyVolumeFromViewModel(_viewModel.Volume);
             ApplyPlaybackSpeed();
             if (_pendingSeekTicks > 0)
             {
                 var target = _pendingSeekTicks;
+                var seekGeneration = _seekOperationGeneration;
                 _pendingSeekTicks = 0;
                 await Task.Delay(150);
-                if (!_closing && _method != PlaybackMethod.Transcode) _mediaPlayer.Time = target / TimeSpan.TicksPerMillisecond;
+                if (_closing || generation != _mediaGeneration) return;
+                if (seekGeneration == _seekOperationGeneration)
+                    _mediaPlayer.Time = target / TimeSpan.TicksPerMillisecond;
             }
             if (_pauseAfterMediaStart)
             {
                 _pauseAfterMediaStart = false;
-                await Task.Delay(50);
-                if (!_closing) _mediaPlayer.Pause();
+                if (_pauseRequested) _mediaPlayer.SetPause(true);
             }
-            // Fire-and-forget follow-ups; nothing here should delay first video/remote tracks.
             AttachDefaultExternalSubtitle();
             RefreshTracks();
-            _ = RefreshTracksLaterAsync();
+            _ = RefreshTracksLaterAsync(generation);
             if (!_startedReported)
             {
                 _startedReported = true;
@@ -302,13 +338,21 @@ public partial class PlayerPage
         }));
     }
 
-    private async Task RefreshTracksLaterAsync()
+    private async Task RefreshTracksLaterAsync(int generation)
     {
         await Task.Delay(450);
-        if (!_closing) await Dispatcher.InvokeAsync(RefreshTracks);
+        if (!_closing && generation == _mediaGeneration && !_pauseRequested) RefreshTracks();
     }
 
-    private void MediaPlayer_Paused(object? sender, EventArgs e) => Dispatcher.BeginInvoke(new Action(() => SetPlayPauseVisual(isPlaying: false)));
+    private void MediaPlayer_Paused(object? sender, EventArgs e)
+    {
+        var generation = _mediaGeneration;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (!_closing && generation == _mediaGeneration && _pauseRequested)
+                SetPlayPauseVisual(isPlaying: false);
+        }));
+    }
 
     private void MediaPlayer_TimeChanged(object? sender, MediaPlayerTimeChangedEventArgs e)
     {
@@ -332,6 +376,11 @@ public partial class PlayerPage
     private void MediaPlayer_EndReached(object? sender, EventArgs e) => Dispatcher.BeginInvoke(new Action(async () =>
     {
         if (_closing || _switchingEpisode || _switchingMediaSource) return;
+        if (_cachedInput?.ReadFailed == true)
+        {
+            await HandlePlaybackFailureAsync("Cached media read failed. ");
+            return;
+        }
         if (DateTime.UtcNow < _acceptFailureEventsAfterUtc)
         {
             DeferStartupFailure("媒体流在开始前意外结束。", _mediaGeneration);
@@ -398,7 +447,15 @@ public partial class PlayerPage
         _failureHandling = true;
         try
         {
-            var resume = Math.Max(GetCurrentPositionTicks(), _plan.ResumePositionTicks);
+            var resume = _playingObserved ? GetCurrentPositionTicks() : Math.Max(GetCurrentPositionTicks(), _plan.ResumePositionTicks);
+            if (_cachedInput is not null && _activeMediaUri is { } directUri)
+            {
+                _cacheBypassUri = directUri;
+                _pauseAfterMediaStart = _pauseRequested;
+                LogService.Info("Direct media cache bypassed; retrying original VLC HTTP input.");
+                StartMedia(directUri, _method, resume);
+                return;
+            }
 
             // Stage 1: hardware decode can fail on individual HEVC/10-bit/HDR/old GPU drivers.
             // Retry the original stream with software decoding before asking Emby to transcode.
@@ -534,25 +591,28 @@ public partial class PlayerPage
         return safe.Length > 360 ? safe[..360] + "…" : safe;
     }
 
-    private async Task SwitchToCompatibilityTranscodeAsync(long startTicks)
+    private async Task SwitchToCompatibilityTranscodeAsync(long startTicks, Func<bool>? superseded = null, bool preservePause = false)
     {
         if (_plan.TranscodeUri is null)
         {
-            ShowError("服务器没有可尝试的兼容播放地址。");
-            return;
+            throw new InvalidOperationException("服务器没有可尝试的兼容播放地址。");
         }
 
         try
         {
             if (_method == PlaybackMethod.Transcode)
             {
-                try { await _api.StopActiveEncodingsAsync(); } catch { }
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try { await _api.StopActiveEncodingsAsync(timeout.Token); } catch { }
             }
+            if (_closing || superseded?.Invoke() == true) return;
+            if (preservePause) _pauseAfterMediaStart = _pauseRequested;
             StartMedia(_api.BuildTranscodeUri(_plan, Math.Max(0, startTicks)), PlaybackMethod.Transcode, startTicks);
-            await ReportProgressSafeAsync("QualityChange");
+            _ = ReportProgressSafeAsync("QualityChange");
         }
         catch (Exception ex)
         {
+            _pauseAfterMediaStart = false;
             LogService.Warning("Compatibility transcoding fallback failed.", ex);
             throw;
         }
@@ -586,29 +646,16 @@ public partial class PlayerPage
 
     private void TogglePlayback(bool showGesture)
     {
-        if (_closing || _media is null) return;
+        if (_closing || _media is null || !_playingObserved) return;
 
-        // Command LibVLC first. Yielding a Render frame before Pause()/Play() used to defer the
-        // real state change while the UI already showed "paused" — audio kept playing a beat
-        // after the picture froze. Feedback paints right after the call returns, same frame.
-        var willPause = _mediaPlayer.IsPlaying;
-        if (willPause)
-        {
-            _mediaPlayer.Pause();
-            _ = ReportProgressSafeAsync("Pause");
-        }
-        else
-        {
-            if (!_mediaPlayer.Play())
-            {
-                SetPlayPauseVisual(isPlaying: false);
-                return;
-            }
-            _ = ReportProgressSafeAsync("Unpause");
-        }
-
+        // Keep the existing demux/decoder clock and request an explicit state. Play() is
+        // reserved for opening media, and IsPlaying can be false during buffering.
+        var willPause = !_pauseRequested;
+        _pauseRequested = willPause;
+        _mediaPlayer.SetPause(willPause);
         if (showGesture) ShowPlaybackGesture(paused: willPause);
-        SetPlayPauseVisual(isPlaying: !willPause);
+        // The control glyph follows VLC Playing/Paused acknowledgement.
+        _ = ReportProgressSafeAsync(willPause ? "Pause" : "Unpause");
     }
 
     private void SetPlayPauseVisual(bool isPlaying) => _viewModel.IsPlaying = isPlaying;
@@ -666,6 +713,7 @@ public partial class PlayerPage
     private long GetCurrentPositionTicks()
     {
         if (_closing) return Math.Max(0, _lastPositionTicks);
+        if (!_playingObserved) return Math.Max(0, _lastPositionTicks);
         var time = _mediaPlayer.Time;
         if (time < 0) return Math.Max(0, _lastPositionTicks);
         var ticks = time * TimeSpan.TicksPerMillisecond;
@@ -699,7 +747,7 @@ public partial class PlayerPage
         var oldPlan = _plan;
         var oldMethod = _method;
         var position = GetCurrentPositionTicks();
-        var wasPlaying = _mediaPlayer.IsPlaying;
+        var wasPlaying = !_pauseRequested;
         var oldAudio = FindSelectedStream(oldPlan.MediaSource, "Audio", _selectedAudioStreamIndex);
         var subtitlesWereOff = _selectedSubtitleStreamIndex is null;
         var oldSubtitle = FindSelectedStream(oldPlan.MediaSource, "Subtitle", _selectedSubtitleStreamIndex);
@@ -850,6 +898,7 @@ public partial class PlayerPage
         if (total <= 0)
         {
             BufferedProgressRail.Width = 0;
+            BufferedProgressRail.Margin = new Thickness(0);
             return;
         }
 
@@ -859,7 +908,9 @@ public partial class PlayerPage
         var cacheRatio = Math.Clamp(_bufferingPercent / 100.0, 0.0, 1.0);
         var aheadTicks = (long)(_activeNetworkCachingMilliseconds * TimeSpan.TicksPerMillisecond * cacheRatio);
         var bufferedThrough = Math.Min(total, current + aheadTicks);
-        BufferedProgressRail.Width = TimelineRailHost.ActualWidth * bufferedThrough / total;
+        var railWidth = TimelineRailHost.ActualWidth;
+        BufferedProgressRail.Margin = new Thickness(railWidth * current / total, 0, 0, 0);
+        BufferedProgressRail.Width = railWidth * (bufferedThrough - current) / total;
     }
 
     private void ResetNetworkTelemetry()
@@ -879,8 +930,7 @@ public partial class PlayerPage
         try
         {
             var now = DateTime.UtcNow;
-            var stats = _media.Statistics;
-            var readBytes = stats.ReadBytes;
+            var readBytes = _cachedInput?.NetworkBytes ?? _media.Statistics.ReadBytes;
 
             if (!_networkSampleReady)
             {

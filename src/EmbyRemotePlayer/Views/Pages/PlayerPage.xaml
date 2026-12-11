@@ -12,6 +12,7 @@
 
 
         Background="Black"
+        Focusable="True"
         Loaded="Window_Loaded"
         PreviewKeyDown="Window_PreviewKeyDown"
         PreviewMouseLeftButtonDown="Window_PreviewMouseLeftButtonDown"
@@ -47,13 +48,13 @@
             </Grid>
 
             <!-- Apple TV Subtle Bottom Readability Vignette (100% transparent in center/subtitles) -->
-            <Grid IsHitTestVisible="False" VerticalAlignment="Bottom" Height="170" Style="{StaticResource PlaybackChromePanel}">
+            <Grid IsHitTestVisible="False" VerticalAlignment="Bottom" Height="184" Style="{StaticResource PlaybackChromePanel}">
                 <Grid.Background>
                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                         <GradientStop Color="#00000000" Offset="0"/>
                         <GradientStop Color="#15000000" Offset="0.38"/>
-                        <GradientStop Color="#60000000" Offset="0.76"/>
-                        <GradientStop Color="#96000000" Offset="1"/>
+                        <GradientStop Color="#67080B10" Offset="0.74"/>
+                        <GradientStop Color="#B0080B10" Offset="1"/>
                     </LinearGradientBrush>
                 </Grid.Background>
             </Grid>
@@ -252,7 +253,7 @@
 
                 <!-- Row 1: 进度时间轴，贴窗口最底边、全宽（Netflix 式） -->
                 <!-- Row 0: 控制按钮行（Netflix 式：按钮在上） -->
-                <Grid Grid.Row="0" Height="54" Margin="28,0,28,2">
+                <Grid Grid.Row="0" Height="54" Margin="28,0,28,4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -261,17 +262,17 @@
 
                     <!-- Left Cluster（Netflix 式单行）：播放 + ±10s + 音量 -->
                     <Border x:Name="LeftControlsGroup" Grid.Column="0" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Height="52">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Master Play / Pause -->
-                            <Button x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" Command="{Binding TogglePlaybackCommand}"
-                                    Width="52" Height="52" Margin="0,0,10,0" ToolTip="播放 / 暂停（空格）" AutomationProperties.Name="播放或暂停">
-                                <Grid Width="28" Height="28">
-                                    <Viewbox x:Name="PlayPausePlayIcon" Width="24" Height="24" Stretch="Uniform"
+                            <Button x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" Command="{Binding TogglePlaybackCommand}" ClickMode="Press"
+                                    Width="44" Height="44" Margin="0,0,4,0" ToolTip="播放 / 暂停（空格）" AutomationProperties.Name="播放或暂停">
+                                <Grid Width="24" Height="24">
+                                    <Viewbox x:Name="PlayPausePlayIcon" Width="19" Height="19" Stretch="Uniform"
                                              HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Viewbox.Style><Style TargetType="Viewbox"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Viewbox.Style>
                                         <Path Fill="White" Stretch="Uniform" Data="{StaticResource PlayerPlay}"/>
                                     </Viewbox>
-                                    <Viewbox x:Name="PlayPausePauseIcon" Width="24" Height="24" Stretch="Uniform"
+                                    <Viewbox x:Name="PlayPausePauseIcon" Width="19" Height="19" Stretch="Uniform"
                                              HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <Viewbox.Style><Style TargetType="Viewbox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Viewbox.Style>
                                         <Path Fill="White" Stretch="Uniform" Data="{StaticResource PlayerPause}"/>
@@ -281,9 +282,9 @@
 
                             <!-- Seek Backward 10s -->
                             <Button x:Name="SeekBackwardButton" Style="{StaticResource SeekStepButton}" Command="{Binding SeekBackwardCommand}"
-                                    Width="44" Height="44" Margin="0,0,10,0" ToolTip="后退 10 秒（← / J）" AutomationProperties.Name="后退十秒">
-                                <Grid Width="26" Height="26" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                                    <Path Fill="White" Data="{StaticResource PlayerSeekBackArc}" Stretch="Uniform" Width="24" Height="24"/>
+                                    Width="42" Height="42" Margin="0,0,2,0" ToolTip="后退 10 秒（← / J）" AutomationProperties.Name="后退十秒">
+                                <Grid Width="22" Height="22" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                    <Path Fill="White" Data="{StaticResource PlayerSeekBackArc}" Stretch="Uniform" Width="20" Height="20"/>
                                     <TextBlock Text="10" Foreground="White" FontSize="8.5" FontWeight="Bold"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,3.5,0,0"/>
                                 </Grid>
@@ -291,9 +292,9 @@
 
                             <!-- Seek Forward 10s（后退图标的水平镜像） -->
                             <Button x:Name="SeekForwardButton" Style="{StaticResource SeekStepButton}" Command="{Binding SeekForwardCommand}"
-                                    Width="44" Height="44" Margin="0,0,14,0" ToolTip="前进 10 秒（→ / L）" AutomationProperties.Name="前进十秒">
-                                <Grid Width="26" Height="26" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                                    <Path Fill="White" Data="{StaticResource PlayerSeekBackArc}" Stretch="Uniform" Width="24" Height="24"
+                                    Width="42" Height="42" Margin="0,0,10,0" ToolTip="前进 10 秒（→ / L）" AutomationProperties.Name="前进十秒">
+                                <Grid Width="22" Height="22" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                    <Path Fill="White" Data="{StaticResource PlayerSeekBackArc}" Stretch="Uniform" Width="20" Height="20"
                                           RenderTransformOrigin="0.5,0.5">
                                         <Path.RenderTransform><ScaleTransform ScaleX="-1"/></Path.RenderTransform>
                                     </Path>
@@ -302,27 +303,57 @@
                                 </Grid>
                             </Button>
 
-                            <!-- Volume Cluster：Netflix 式，悬停展开音量条 -->
-                            <Border x:Name="VolumeCluster" Background="Transparent">
+                            <!-- Keep the volume rail and state visible without moving the other controls. -->
+                            <Border x:Name="VolumeCluster" Background="#24E1E9F2" BorderBrush="#28FFFFFF"
+                                    BorderThickness="1" CornerRadius="19" Height="38" Padding="1,0,8,0"
+                                    VerticalAlignment="Center">
                               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Mute Speaker Button -->
-                            <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Width="42" Height="42" Command="{Binding ToggleMuteCommand}" Margin="0,0,8,0"
-                                    ToolTip="静音（M）" AutomationProperties.Name="切换静音">
-                                <Grid Width="24" Height="24">
-                                    <Path Fill="White" Stretch="Uniform" Data="{StaticResource PlayerSpeakerBody}"/>
-                                    <Path x:Name="VolumeWaveSmall" Stroke="White" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerWaveSmall}"/>
-                                    <Path x:Name="VolumeWaveLarge" Stroke="White" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerWaveLarge}"/>
-                                    <Path x:Name="VolumeMuteSlash" Visibility="Collapsed" Stroke="White" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerMuteSlash}"/>
-                                </Grid>
+                            <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Width="36" Height="34" Command="{Binding ToggleMuteCommand}" Margin="0,0,2,0"
+                                    ToolTip="静音（M）" AutomationProperties.Name="静音（M）">
+                                <Viewbox Width="20" Height="20" Stretch="Uniform">
+                                    <Grid Width="24" Height="24">
+                                        <Path Data="{StaticResource PlayerSpeakerBody}">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Fill" Value="White"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                                                            <Setter Property="Fill" Value="#FFFFB4AB"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                        <Path x:Name="VolumeWaveSmall" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerWaveSmall}"/>
+                                        <Path x:Name="VolumeWaveLarge" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerWaveLarge}"/>
+                                        <Path x:Name="VolumeMuteCross" Visibility="Collapsed" Stroke="#FFFFB4AB" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerMuteSlash}"/>
+                                    </Grid>
+                                </Viewbox>
                             </Button>
 
-                            <!-- Volume Slider：默认收纳，悬停音量簇时展开 -->
-                            <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Width="132" Height="24" VerticalAlignment="Center"
+                            <Slider x:Name="VolumeSlider" Style="{StaticResource VolumeSliderStyle}"
+                                    Minimum="0" Maximum="100" Width="78" VerticalAlignment="Center"
+                                    IsMoveToPointEnabled="True" AutomationProperties.Name="播放音量"
                                     Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                     PreviewMouseLeftButtonDown="VolumeSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="VolumeSlider_PreviewMouseLeftButtonUp"
-                                    LostMouseCapture="VolumeSlider_LostMouseCapture" PreviewMouseWheel="VolumeSlider_PreviewMouseWheel">
-
-                            </Slider>
+                                    LostMouseCapture="VolumeSlider_LostMouseCapture" PreviewMouseWheel="VolumeSlider_PreviewMouseWheel"/>
+                            <TextBlock Width="40" Margin="4,0,0,0" TextAlignment="Center" VerticalAlignment="Center"
+                                       FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding Volume, StringFormat={}{0:0}%}"/>
+                                        <Setter Property="Foreground" Value="#E6FFFFFF"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                                                <Setter Property="Text" Value="已静音"/>
+                                                <Setter Property="Foreground" Value="#FFFFB4AB"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                               </StackPanel>
                             </Border>
                         </StackPanel>

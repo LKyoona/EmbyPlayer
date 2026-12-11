@@ -12,33 +12,48 @@ namespace EmbyRemotePlayer.Views.Pages;
 /// </summary>
 public partial class PlayerPage
 {
+    private int _lastAudibleVolume = 80;
+
     private void ToggleMute()
     {
-        _mediaPlayer.Mute = !_mediaPlayer.Mute;
-        UpdateMuteButton();
+        _viewModel.Volume = _viewModel.Volume > 0 ? 0 : _lastAudibleVolume;
         _ = ReportProgressSafeAsync("VolumeChange");
         ShowPlaybackChrome();
     }
 
     private void UpdateMuteButton()
     {
-        if (MuteButton is null || VolumeWaveSmall is null || VolumeWaveLarge is null || VolumeMuteSlash is null) return;
-        var volume = Math.Clamp(_mediaPlayer.Volume, 0, 100);
-        var muted = _mediaPlayer.Mute || volume <= 0;
+        var volume = _viewModel.Volume;
+        var muted = volume <= 0;
         _viewModel.IsMuted = muted;
-        VolumeMuteSlash.Visibility = muted ? Visibility.Visible : Visibility.Collapsed;
+        VolumeMuteCross.Visibility = muted ? Visibility.Visible : Visibility.Collapsed;
         VolumeWaveSmall.Visibility = muted ? Visibility.Collapsed : Visibility.Visible;
         VolumeWaveLarge.Visibility = !muted && volume >= 45 ? Visibility.Visible : Visibility.Collapsed;
+        var label = muted ? "已静音 · 恢复音量（M）" : "静音（M）";
+        MuteButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(MuteButton, label);
     }
 
     private void ApplyVolumeFromViewModel(double value)
     {
         if (_closing) return;
-        _mediaPlayer.Volume = (int)Math.Clamp(value, 0, 100);
-        if (value > 0 && _mediaPlayer.Mute) _mediaPlayer.Mute = false;
+        var volume = value <= 0 ? 0 : Math.Clamp((int)Math.Round(value), 1, 100);
+        if (volume == 0) _mediaPlayer.Mute = true;
+        _mediaPlayer.Volume = volume;
+        if (volume > 0)
+        {
+            _lastAudibleVolume = volume;
+            _mediaPlayer.Mute = false;
+        }
         UpdateMuteButton();
     }
 
+    private void SavePreferredVolume()
+    {
+        // Muting is temporary: opening another video should not overwrite the audible preference with zero.
+        _settings.PreferredVolume = _lastAudibleVolume;
+        _saveSettings();
+    }
 
     private void VolumeSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -48,8 +63,7 @@ public partial class PlayerPage
 
     private async void VolumeSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        _settings.PreferredVolume = Math.Clamp(_mediaPlayer.Volume, 0, 100);
-        _saveSettings();
+        SavePreferredVolume();
         await ReportProgressSafeAsync("VolumeChange");
         _viewModel.EndInteraction();
         ShowPlaybackChrome();
@@ -65,8 +79,7 @@ public partial class PlayerPage
     {
         var step = Math.Abs(e.Delta) >= 120 ? 5 : Math.Max(1, (int)Math.Round(Math.Abs(e.Delta) / 24d));
         _viewModel.Volume = Math.Clamp(_viewModel.Volume + (e.Delta > 0 ? step : -step), 0, 100);
-        _settings.PreferredVolume = _mediaPlayer.Volume;
-        _saveSettings();
+        SavePreferredVolume();
         ShowPlaybackChrome();
         e.Handled = true;
     }
@@ -175,7 +188,7 @@ public partial class PlayerPage
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             await _api.ReportPlaybackStoppedAsync(new PlaybackReport(plan.Item.Id, plan.MediaSource.Id ?? plan.Item.Id, plan.PlaySessionId,
-                Math.Max(0, positionTicks), false, _mediaPlayer.Mute, Math.Clamp(_mediaPlayer.Volume, 0, 100), method, "Stop",
+                Math.Max(0, positionTicks), false, _viewModel.IsMuted, _viewModel.IsMuted ? 0 : _lastAudibleVolume, method, "Stop",
                 _selectedAudioStreamIndex, _selectedSubtitleStreamIndex), timeout.Token);
         }
         catch { }
@@ -191,9 +204,9 @@ public partial class PlayerPage
         _plan.MediaSource.Id ?? _plan.Item.Id,
         _plan.PlaySessionId,
         GetCurrentPositionTicks(),
-        !_mediaPlayer.IsPlaying,
-        _mediaPlayer.Mute,
-        Math.Clamp(_mediaPlayer.Volume, 0, 100),
+        _pauseRequested,
+        _viewModel.IsMuted,
+        _viewModel.IsMuted ? 0 : _lastAudibleVolume,
         _method,
         eventName,
         _selectedAudioStreamIndex,

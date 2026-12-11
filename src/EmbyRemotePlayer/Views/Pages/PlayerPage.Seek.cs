@@ -13,10 +13,14 @@ namespace EmbyRemotePlayer.Views.Pages;
 /// </summary>
 public partial class PlayerPage
 {
+    private long? _queuedSeekTicks;
+    private bool _seekPumpRunning;
+
     private void SeekRelative(int seconds)
     {
         var total = GetTotalTicks();
-        var target = Math.Max(0, GetCurrentPositionTicks() + seconds * TimeSpan.TicksPerSecond);
+        var target = Math.Max(0, (_queuedSeekTicks ?? (_seekCommitInProgress ? _seekCommitTargetTicks : GetCurrentPositionTicks()))
+            + seconds * TimeSpan.TicksPerSecond);
         if (total > 0) target = Math.Min(total, target);
         _ = SeekToAsync(target);
     }
@@ -291,14 +295,49 @@ public partial class PlayerPage
 
     private async Task SeekToAsync(long targetTicks)
     {
-        var generation = ++_seekOperationGeneration;
+        if (_closing || (!_playingObserved && !_seekPumpRunning) || _switchingMediaSource || _switchingEpisode || _failureHandling) return;
         var total = GetTotalTicks();
-        targetTicks = Math.Max(0, total > 0 ? Math.Min(total, targetTicks) : targetTicks);
-        _lastPositionTicks = targetTicks;
-        _seekCommitTargetTicks = targetTicks;
+        _queuedSeekTicks = Math.Clamp(targetTicks, 0, total > 0 ? total : long.MaxValue);
+        ++_seekOperationGeneration;
         _seekCommitInProgress = true;
-        _viewModel.PositionSeconds = TimeSpan.FromTicks(targetTicks).TotalSeconds;
+        _seekCommitTargetTicks = _queuedSeekTicks.Value;
+        _viewModel.PositionSeconds = TimeSpan.FromTicks(_seekCommitTargetTicks).TotalSeconds;
         UpdatePlaybackTimestampBubble(_viewModel.PositionSeconds);
+        if (_seekPumpRunning) return;
+
+        _seekPumpRunning = true;
+        try
+        {
+            // A timestamp stream must be restarted on each commit. Let a burst of keyboard
+            // repeats settle before committing it; direct streams can seek immediately.
+            while (!_closing && !_switchingMediaSource && !_switchingEpisode && !_failureHandling && _queuedSeekTicks is not null)
+            {
+                var generation = _seekOperationGeneration;
+                if (_method == PlaybackMethod.Transcode || !_mediaPlayer.IsSeekable)
+                {
+                    await Task.Delay(160);
+                    if (_closing || _switchingMediaSource || _switchingEpisode || _failureHandling) break;
+                    if (generation != _seekOperationGeneration) continue;
+                }
+                var target = _queuedSeekTicks.Value;
+                _queuedSeekTicks = null;
+                await CommitSeekAsync(target, generation);
+            }
+        }
+        finally
+        {
+            _queuedSeekTicks = null;
+            _seekPumpRunning = false;
+            _seekCommitInProgress = false;
+            if (!_closing) UiTimer_Tick(null, EventArgs.Empty);
+        }
+    }
+
+    private async Task CommitSeekAsync(long targetTicks, int generation)
+    {
+        var mediaGeneration = _mediaGeneration;
+        bool Superseded() => _closing || generation != _seekOperationGeneration || mediaGeneration != _mediaGeneration
+            || _switchingMediaSource || _switchingEpisode || _failureHandling;
 
         try
         {
@@ -307,8 +346,7 @@ public partial class PlayerPage
             if (_method == PlaybackMethod.Transcode)
             {
                 ShowLoading("正在跳转…", $"重新请求时间片 · {FormatTime(targetTicks)}");
-                await SwitchToCompatibilityTranscodeAsync(targetTicks);
-                _lastPositionTicks = targetTicks;
+                await SwitchToCompatibilityTranscodeAsync(targetTicks, Superseded, preservePause: true);
                 return;
             }
 
@@ -319,20 +357,18 @@ public partial class PlayerPage
             {
                 try
                 {
-                    ShowLoading("正在跳转…", $"定位至 {FormatTime(targetTicks)}");
                     _mediaPlayer.Time = targetTicks / TimeSpan.TicksPerMillisecond;
 
                     long actualTicks = 0;
-                    for (var attempt = 0; attempt < 5; attempt++)
+                    for (var attempt = 0; attempt < 10; attempt++)
                     {
-                        await Task.Delay(200);
-                        if (_closing || generation != _seekOperationGeneration) return;
+                        await Task.Delay(100);
+                        if (Superseded()) return;
                         actualTicks = Math.Max(0, _mediaPlayer.Time) * TimeSpan.TicksPerMillisecond;
-                        if (Math.Abs(actualTicks - targetTicks) <= TimeSpan.FromSeconds(5).Ticks)
+                        if (Math.Abs(actualTicks - targetTicks) <= TimeSpan.FromSeconds(2).Ticks)
                         {
                             _lastPositionTicks = actualTicks;
-                            await ReportProgressSafeAsync("TimeUpdate");
-                            HideLoading();
+                            _ = ReportProgressSafeAsync("TimeUpdate");
                             return;
                         }
                     }
@@ -347,13 +383,13 @@ public partial class PlayerPage
             // Some remote containers report IsSeekable=true but ignore the actual byte-range seek.
             // In that case explicitly request a new HLS stream with StartTimeTicks so the server
             // begins producing media at the exact requested point.
+            if (Superseded()) return;
             if (CanTryCompatibilityTranscode())
             {
                 try
                 {
                     ShowLoading("正在跳转…", $"重新请求时间片 · {FormatTime(targetTicks)}");
-                    await SwitchToCompatibilityTranscodeAsync(targetTicks);
-                    _lastPositionTicks = targetTicks;
+                    await SwitchToCompatibilityTranscodeAsync(targetTicks, Superseded, preservePause: true);
                     return;
                 }
                 catch (Exception ex)
@@ -363,14 +399,15 @@ public partial class PlayerPage
             }
 
             // Last local fallback for servers that refuse the timestamp endpoint.
+            if (Superseded()) return;
             _mediaPlayer.Time = targetTicks / TimeSpan.TicksPerMillisecond;
             await Task.Delay(250);
-            if (_closing || generation != _seekOperationGeneration) return;
+            if (Superseded()) return;
             var finalTicks = Math.Max(0, _mediaPlayer.Time) * TimeSpan.TicksPerMillisecond;
-            if (Math.Abs(finalTicks - targetTicks) <= TimeSpan.FromSeconds(5).Ticks)
+            if (Math.Abs(finalTicks - targetTicks) <= TimeSpan.FromSeconds(2).Ticks)
             {
                 _lastPositionTicks = finalTicks;
-                await ReportProgressSafeAsync("TimeUpdate");
+                _ = ReportProgressSafeAsync("TimeUpdate");
                 HideLoading();
                 return;
             }
@@ -379,23 +416,8 @@ public partial class PlayerPage
         }
         catch (Exception ex)
         {
-            ShowError("当前媒体流不支持跳转到指定时间：" + ex.Message);
-        }
-        finally
-        {
-            // A later click/drag supersedes this operation. A stale seek must never clear the
-            // commit lock or snap the playhead back after a newer target has already been chosen.
-            if (generation == _seekOperationGeneration)
-            {
-                _seekCommitInProgress = false;
-                var actual = GetCurrentPositionTicks();
-                if (actual > 0) _lastPositionTicks = actual;
-                var visualTicks = _method == PlaybackMethod.Transcode
-                    ? Math.Max(targetTicks, actual)
-                    : actual > 0 ? actual : targetTicks;
-                _viewModel.PositionSeconds = TimeSpan.FromTicks(Math.Max(0, visualTicks)).TotalSeconds;
-                UpdatePlaybackTimestampBubble(_viewModel.PositionSeconds);
-            }
+            if (!_closing && generation == _seekOperationGeneration)
+                ShowError("当前媒体流不支持跳转到指定时间：" + ex.Message);
         }
     }
 

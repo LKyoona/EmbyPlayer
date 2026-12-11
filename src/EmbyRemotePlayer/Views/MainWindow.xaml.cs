@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private ImageCacheService? _images;
     private ServerProfile? _activeProfile;
     private PlayerPage? _playerPage;
+    private bool _openingPlayer;
     private bool _loaded;
     private CancellationTokenSource? _busyDelayCts;
     private CancellationTokenSource? _viewportImageCts;
@@ -650,15 +651,28 @@ public partial class MainWindow : Window
 
     public async Task StartPlaybackAsync(EmbyItem item, string? sourceId = null, CancellationToken token = default)
     {
-        if (_api is null) return;
+        var api = _api;
+        if (api is null || _openingPlayer) return;
 
-        // 内嵌播放：同一时刻只有一个播放页实例；已在播时直接回到覆盖层。
-        if (_playerPage is { IsLoaded: true })
+        if (_playerPage is not null)
         {
             EnsurePlayerOverlayVisible();
             return;
         }
 
+        _openingPlayer = true;
+        try
+        {
+            await OpenPlayerAsync(api, item, sourceId, token);
+        }
+        finally
+        {
+            _openingPlayer = false;
+        }
+    }
+
+    private async Task OpenPlayerAsync(EmbyApiClient api, EmbyItem item, string? sourceId, CancellationToken token)
+    {
         // Hijack-proxy servers publish unscraped movies as "Folder"/"VideoFolder" shells with
         // no MediaSources of their own; PlaybackInfo on them answers 410 Gone. Resolve the
         // shell to the real playable item inside it before negotiating.
@@ -677,25 +691,27 @@ public partial class MainWindow : Window
             try
             {
                 var playbackInfo = await DetailPageView.GetPlaybackInfoAsync(item, token);
-                plan = _api.CreatePlaybackPlan(item, playbackInfo, sourceId);
+                plan = api.CreatePlaybackPlan(item, playbackInfo, sourceId);
             }
             catch (Exception prefetchError) when (prefetchError is not OperationCanceledException)
             {
                 LogService.Warning("Prefetched PlaybackInfo could not be reused; retrying negotiation.", prefetchError);
-                plan = await _api.CreatePlaybackPlanAsync(item, sourceId, token);
+                plan = await api.CreatePlaybackPlanAsync(item, sourceId, token);
             }
         }
         else
         {
-            plan = await _api.CreatePlaybackPlanAsync(item, sourceId, token);
+            plan = await api.CreatePlaybackPlanAsync(item, sourceId, token);
         }
+
+        var player = await PlayerPage.CreateAsync(api, plan, _settings, SaveSettings, token);
 
         // 播放期间主页面退后台：停掉 Hero 轮播计时器、挂起视口图片会话，
         // 不让看不见的页面和播放抢带宽；关闭时在 PlayerPage_Closed 里恢复。
         HomePageView.OnHidden();
         SuspendViewportImageSession();
 
-        var player = new PlayerPage(_api, plan, _settings, SaveSettings) { Shell = this };
+        player.Shell = this;
         _playerPage = player;
         player.Closed += PlayerPage_Closed;
         PlayerHost.Children.Add(player);
@@ -709,6 +725,7 @@ public partial class MainWindow : Window
         // 收起主页面区：各页面滚动/视口调度的守卫随即停止，不再与播放抢带宽
         AppArea.Visibility = Visibility.Collapsed;
         Activate();
+        if (_playerPage is { IsKeyboardFocusWithin: false } player) player.Focus();
     }
 
     /// <summary>
@@ -838,6 +855,10 @@ public partial class MainWindow : Window
             {
                 DebugConsoleWindow.ShowFor(this);
                 e.Handled = true;
+            }
+            else if (_playerPage is { IsKeyboardFocusWithin: false } player)
+            {
+                player.HandlePlaybackKey(e);
             }
             return;
         }
