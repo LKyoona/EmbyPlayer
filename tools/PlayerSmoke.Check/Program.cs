@@ -90,19 +90,44 @@ internal static class Program
         await UntilAsync(() => vlc.Time > 250 && vm.IsPlaying, "local video clock advances in VLC");
         Check(window.WindowState == WindowState.Normal, "maximized browse opens windowed playback");
 
+        KeyEventArgs KeyDown(Key key)
+        {
+            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            Call(page, "HandlePlaybackKey", args);
+            return args;
+        }
+
+        async Task ReleasePointerAsync(Button button)
+        {
+            button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            Check(button.Focus(), "WPF gives the clicked button keyboard focus");
+            // Raise the routed release through the page's registered handler; no global input injection.
+            Named<Grid>(page, "PlaybackSurface").RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+            var surface = Named<Grid>(page, "PlaybackSurface");
+            await UntilAsync(() => surface.IsKeyboardFocused, "pointer release returns keyboard focus to the playback area");
+        }
+
         var mute = Named<Button>(page, "MuteButton");
         InvokeClick(mute);
+        await ReleasePointerAsync(mute);
         Check(vm.IsMuted && vm.Volume == 0, "mute button sets volume to zero");
-        // Check actual WPF command and preview-handler behavior without driving the desktop pointer.
-        var space = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, Key.Space) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-        Call(page, "HandlePlaybackKey", space);
-        Check(space.Handled && vm.IsMuted && !vm.IsPlaying, "Space pauses without changing mute");
+        Check(KeyDown(Key.Space).Handled && vm.IsMuted && !vm.IsPlaying, "Space pauses without changing mute");
         await UntilAsync(() => vlc.State == VLCState.Paused, "VLC enters Paused");
         var pausedAt = vlc.Time;
         await Task.Delay(450);
         Check(Math.Abs(vlc.Time - pausedAt) <= 100, "media clock stops when paused");
-        InvokeClick(mute);
-        Check(!vm.IsMuted && vm.Volume == 63, "unmute restores previous volume");
+        var seekForward = Named<Button>(page, "SeekForwardButton");
+        Check(seekForward.Focus() && !KeyDown(Key.Tab).Handled
+            && seekForward.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) && mute.IsKeyboardFocused,
+            "native Tab traversal reaches the mute button");
+        Check(KeyDown(Key.Return).Handled && !vm.IsMuted && vm.Volume == 63 && !vm.IsPlaying,
+            "Enter activates the keyboard-selected mute button and leaves playback paused");
+        var volume = Named<Slider>(page, "VolumeSlider");
+        Check(volume.Focus() && !KeyDown(Key.Right).Handled, "keyboard-selected volume slider owns its arrow keys");
+        page.Focus();
         InvokeClick(Named<Button>(page, "PlayPauseButton"));
         await UntilAsync(() => vm.IsPlaying && vlc.Time > pausedAt + 200, "play button resumes the same stream");
         InvokeClick(Named<Button>(page, "SeekForwardButton"));
@@ -114,14 +139,33 @@ internal static class Program
         var settings = Named<Popup>(page, "SettingsHubPopup");
         InvokeClick(Named<Button>(page, "SettingsHubButton"));
         await UntilAsync(() => settings.IsOpen && Field<int>(vm, "_interactionDepth") == 1, "settings popup owns one interaction");
-        settings.IsOpen = false;
-        await UntilAsync(() => Field<int>(vm, "_interactionDepth") == 0, "popup dismissal returns interaction ownership");
+        var hub = Named<Border>(page, "HubSurface");
+        await UntilAsync(() => hub.IsKeyboardFocusWithin && Keyboard.FocusedElement is Button { Tag: "speed" }, "opening settings focuses the first menu button");
+        var mutedWhileInMenu = vm.IsMuted;
+        var playingWhileInMenu = vm.IsPlaying;
+        KeyDown(Key.M);
+        Check(vm.IsMuted == mutedWhileInMenu, "open menu does not dispatch mute shortcut");
+        Check(KeyDown(Key.Return).Handled && vm.IsPlaying == playingWhileInMenu, "Enter in the menu does not toggle playback");
+        await UntilAsync(() => Named<ItemsControl>(page, "SubOptions").Visibility == Visibility.Visible,
+            "Enter opens the focused menu row");
+        await UntilAsync(() => hub.IsKeyboardFocusWithin && Keyboard.FocusedElement is Button, "submenu keeps keyboard focus");
+        var beforeArrow = Keyboard.FocusedElement;
+        var volumeBeforeArrow = vm.Volume;
+        Check(KeyDown(Key.Down).Handled && !ReferenceEquals(beforeArrow, Keyboard.FocusedElement)
+            && hub.IsKeyboardFocusWithin && vm.Volume == volumeBeforeArrow, "Down moves within the menu without changing playback volume");
+        Check(KeyDown(Key.Escape).Handled, "Escape is owned by the settings popup");
+        await UntilAsync(() => !settings.IsOpen && Field<int>(vm, "_interactionDepth") == 0 && Named<Grid>(page, "PlaybackSurface").IsKeyboardFocused,
+            "popup dismissal returns interaction ownership and focus");
         var fullscreen = Named<Button>(page, "FullscreenButton");
         var topFullscreen = Named<Button>(page, "MaximizeRestoreButton");
         var before = fullscreen.ToolTip;
         InvokeClick(fullscreen);
         Check(vm.IsFullscreen && !Equals(fullscreen.ToolTip, before), "bottom button enters fullscreen and updates its label");
         Check(Equals(fullscreen.ToolTip, topFullscreen.ToolTip), "both fullscreen controls share state");
+        await ReleasePointerAsync(fullscreen);
+        var fullClock = vlc.Time;
+        Check(KeyDown(Key.Right).Handled && vm.IsFullscreen, "Right arrow after mouse fullscreen does not activate its button");
+        await UntilAsync(() => vlc.Time >= fullClock + 8000, "Right arrow after mouse fullscreen seeks forward");
         InvokeClick(topFullscreen);
         Check(!vm.IsFullscreen && Equals(fullscreen.ToolTip, before), "top button exits fullscreen and restores label");
         InvokeClick(fullscreen);

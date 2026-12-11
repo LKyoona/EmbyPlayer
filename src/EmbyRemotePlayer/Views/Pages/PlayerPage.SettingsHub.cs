@@ -49,9 +49,61 @@ public partial class PlayerPage
         SettingsHubPopup.IsOpen = false;
     }
 
-    private void SettingsHubPopup_Opened(object? sender, EventArgs e) => _viewModel.BeginInteraction();
+    private void SettingsHubPopup_Opened(object? sender, EventArgs e)
+    {
+        _viewModel.BeginInteraction();
+        FocusSettingsMenu();
+    }
 
-    private void SettingsHubPopup_Closed(object? sender, EventArgs e) => _viewModel.EndInteraction();
+    private void SettingsHubPopup_Closed(object? sender, EventArgs e)
+    {
+        _viewModel.EndInteraction();
+        _keyboardNavigatingControls = false;
+        if (!_closing && IsVisible && (PlaybackSurface.IsKeyboardFocusWithin || HubSurface.IsKeyboardFocusWithin || Shell?.IsActive == true))
+            PlaybackSurface.Focus();
+    }
+
+    private void FocusSettingsMenu()
+    {
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (_closing || !SettingsHubPopup.IsOpen || (HubSurface.IsKeyboardFocusWithin && Keyboard.FocusedElement is Button { IsVisible: true }))
+                return;
+            SettingsMenuButtons(HubSurface).FirstOrDefault()?.Focus();
+        }));
+    }
+
+    private static IEnumerable<Button> SettingsMenuButtons(DependencyObject root)
+    {
+        if (root is UIElement { IsVisible: false }) yield break;
+        if (root is Button button)
+        {
+            if (button.IsEnabled) yield return button;
+            yield break;
+        }
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in SettingsMenuButtons(VisualTreeHelper.GetChild(root, i)))
+                yield return child;
+    }
+
+    private void HandleSettingsMenuNavigation(KeyEventArgs e)
+    {
+        var buttons = SettingsMenuButtons(HubSurface).ToList();
+        if (buttons.Count == 0) return;
+        var current = buttons.FindIndex(button => button.IsKeyboardFocused);
+        if (current < 0)
+        {
+            buttons[0].Focus();
+            return;
+        }
+        if (e.Key == Key.Return)
+        {
+            if (!e.IsRepeat) RaisePlayerButtonClick(buttons[current]);
+            return;
+        }
+        var direction = e.Key == Key.Up ? -1 : 1;
+        buttons[(current + direction + buttons.Count) % buttons.Count].Focus();
+    }
 
     private void BuildHub()
     {
@@ -70,6 +122,7 @@ public partial class PlayerPage
         if (MediaVersionsComboBox.Items.Count > 1)
             rows.Add(new("version", "媒体版本", CurrentVersionText(), true));
         HubRows.ItemsSource = rows;
+        if (SettingsHubPopup.IsOpen) FocusSettingsMenu();
     }
 
     private string CurrentSpeedText() => SpeedComboBox.Tag as string ?? "正常";
@@ -126,6 +179,7 @@ public partial class PlayerPage
                 break;
         }
         SubOptions.ItemsSource = items;
+        FocusSettingsMenu();
     }
 
     private void SubBack_Click(object sender, RoutedEventArgs e)

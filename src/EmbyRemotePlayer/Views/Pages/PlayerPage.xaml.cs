@@ -169,6 +169,7 @@ public partial class PlayerPage : UserControl
         _settings = settings;
         _saveSettings = saveSettings;
         InitializeComponent();
+        PlaybackSurface.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(ReturnFocusAfterPointerRelease), handledEventsToo: true);
 
         _libVlc = libVlc;
         _libVlc.Log += LibVlc_Log;
@@ -216,7 +217,8 @@ public partial class PlayerPage : UserControl
         // panel) must keep the chrome alive; without this the 3s timer faded controls out from
         // under a stationary cursor and the next click fell through to the video surface.
         _viewModel.KeepVisibleCheck = () =>
-            ControlsPanel.IsMouseOver || TitleBarPanel.IsMouseOver || EpisodePanel.Visibility == Visibility.Visible;
+            ControlsPanel.IsMouseOver || TitleBarPanel.IsMouseOver || EpisodePanel.Visibility == Visibility.Visible
+            || (_keyboardNavigatingControls && (ControlsPanel.IsKeyboardFocusWithin || TitleBarPanel.IsKeyboardFocusWithin));
 
         ResetPlanState(plan);
     }

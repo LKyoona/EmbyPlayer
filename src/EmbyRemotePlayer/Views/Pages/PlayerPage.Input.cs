@@ -26,6 +26,7 @@ public partial class PlayerPage
 
     private void PlaybackSurface_MouseDown(object sender, MouseButtonEventArgs e)
     {
+        _keyboardNavigatingControls = false;
         _routedPlaybackPress = false;
         if (_closing || !_playingObserved || _isSeeking || e.Handled || IsPlaybackControlEvent(e.OriginalSource)) return;
         if (sender is not UIElement surface || !surface.CaptureMouse()) return;
@@ -260,6 +261,7 @@ public partial class PlayerPage
 
     private void Window_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        _keyboardNavigatingControls = false;
         if (IsAnySelectorPopupOpen())
         {
             HandleClickWithSelectorOpen(e);
@@ -464,9 +466,8 @@ public partial class PlayerPage
     private void InteractivePopup_Closed(object? sender, EventArgs e)
     {
         _viewModel.EndInteraction();
-        // A ComboBox keeps keyboard focus after mouse selection. Clear it so the next arrow/space
-        // keystroke returns to player shortcuts instead of silently changing a selector value.
-        Focus();
+        _keyboardNavigatingControls = false;
+        if (!_closing && !IsAnySelectorPopupOpen()) PlaybackSurface.Focus();
         _viewModel.NotifyPointerActivity();
     }
 
@@ -567,13 +568,60 @@ public partial class PlayerPage
         UseAeroCaptionButtons = false
     };
 
+    private bool _keyboardNavigatingControls;
+
+    private void ReturnFocusAfterPointerRelease(object sender, MouseButtonEventArgs e)
+    {
+        // Let WPF finish Click and release slider capture before returning keyboard focus.
+        var focused = Keyboard.FocusedElement;
+        if (_closing || _keyboardNavigatingControls || !PlaybackSurface.IsKeyboardFocusWithin || PlaybackSurface.IsKeyboardFocused) return;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            if (!_closing && !_keyboardNavigatingControls && IsVisible && PlaybackSurface.IsKeyboardFocusWithin
+                && !SettingsHubPopup.IsOpen && !IsAnySelectorPopupOpen()
+                && ReferenceEquals(Keyboard.FocusedElement, focused))
+                PlaybackSurface.Focus();
+        }));
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e) => HandlePlaybackKey(e);
 
     internal void HandlePlaybackKey(KeyEventArgs e)
     {
         if (_closing || e.Handled) return;
-        // Space and M are player shortcuts, not commands for the last focused button.
-        if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Space or Key.M)
+        var modifiers = Keyboard.Modifiers;
+        if (e.Key == Key.Tab && (modifiers & ~ModifierKeys.Shift) == 0)
+        {
+            _keyboardNavigatingControls = true;
+            ShowPlaybackChrome();
+        }
+
+        // A menu owns its keys until it closes; a held Escape must not dismiss another layer.
+        if (SettingsHubPopup.IsOpen || IsAnySelectorPopupOpen())
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat)
+                {
+                    if (SettingsHubPopup.IsOpen) CloseSettingsHub();
+                    else CloseSelectorPopups();
+                    ShowPlaybackChrome();
+                }
+            }
+            else if (SettingsHubPopup.IsOpen && modifiers == ModifierKeys.None && e.Key is Key.Return or Key.Up or Key.Down)
+            {
+                e.Handled = true;
+                HandleSettingsMenuNavigation(e);
+            }
+            else if (SettingsHubPopup.IsOpen && !HubSurface.IsKeyboardFocusWithin && e.Key == Key.Space)
+            {
+                e.Handled = true; // A still-focused launcher must not re-toggle the popup during focus handoff.
+            }
+            return;
+        }
+
+        if (modifiers == ModifierKeys.None && e.Key is Key.Space or Key.M)
         {
             e.Handled = true;
             if (!e.IsRepeat)
@@ -584,26 +632,24 @@ public partial class PlayerPage
             }
             return;
         }
-        // Keep selector navigation predictable: when a popup is open, its arrows/Enter belong to
-        // the menu. Escape closes the menu before it is allowed to affect fullscreen/panels.
-        if (IsAnySelectorPopupOpen())
+
+        if (_keyboardNavigatingControls && PlaybackSurface.IsKeyboardFocusWithin && modifiers == ModifierKeys.None)
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Return && Keyboard.FocusedElement is Button focusedButton)
             {
-                CloseSelectorPopups();
                 e.Handled = true;
-                ShowPlaybackChrome();
+                if (!e.IsRepeat) RaisePlayerButtonClick(focusedButton);
+                return;
             }
-            return;
+            if (VolumeSlider.IsKeyboardFocusWithin && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
+                return;
         }
 
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
             if (e.IsRepeat) return;
-            if (SettingsHubPopup.IsOpen)
-                CloseSettingsHub();
-            else if (EpisodePanel.Visibility == Visibility.Visible)
+            if (EpisodePanel.Visibility == Visibility.Visible)
             {
                 SetEpisodePanelOpen(false);
                 e.Handled = true;
@@ -630,7 +676,6 @@ public partial class PlayerPage
             return;
         }
 
-        var modifiers = Keyboard.Modifiers;
         var shift = (modifiers & ModifierKeys.Shift) != 0;
         if ((modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return;
 

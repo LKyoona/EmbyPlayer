@@ -12,7 +12,7 @@
 
 
         Background="Black"
-        Focusable="True"
+        Focusable="True" KeyboardNavigation.TabNavigation="Cycle"
         Loaded="Window_Loaded"
         PreviewKeyDown="Window_PreviewKeyDown"
         PreviewMouseLeftButtonDown="Window_PreviewMouseLeftButtonDown"
@@ -34,7 +34,8 @@
     <!-- Video Player Root Surface                                           -->
     <!-- =================================================================== -->
     <vlc:VideoView x:Name="VideoView" Background="Black">
-        <Grid Background="Transparent" PreviewMouseLeftButtonDown="PlaybackSurface_MouseDown"
+        <Grid x:Name="PlaybackSurface" Background="Transparent" Focusable="True" KeyboardNavigation.IsTabStop="False" KeyboardNavigation.TabNavigation="Cycle"
+              PreviewKeyDown="Window_PreviewKeyDown" PreviewMouseLeftButtonDown="PlaybackSurface_MouseDown"
               PreviewMouseLeftButtonUp="PlaybackSurface_MouseUp" LostMouseCapture="PlaybackSurface_LostMouseCapture">
 
             <!-- Apple TV Subtle Top Readability Vignette (hides with controls) -->
@@ -409,7 +410,7 @@
                             </Button>
                             <Popup x:Name="SettingsHubPopup" PlacementTarget="{Binding ElementName=SettingsHubButton}" Placement="Top"
                                    AllowsTransparency="True" Focusable="False" PopupAnimation="None" StaysOpen="False" VerticalOffset="10" Opened="SettingsHubPopup_Opened" Closed="SettingsHubPopup_Closed">
-                                <Border x:Name="HubSurface" PreviewKeyDown="Window_PreviewKeyDown" Background="#F9131824" BorderBrush="#35FFFFFF" BorderThickness="1"
+                                <Border x:Name="HubSurface" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="Window_PreviewKeyDown" Background="#F9131824" BorderBrush="#35FFFFFF" BorderThickness="1"
                                         CornerRadius="14" Padding="4" MinWidth="280" MaxHeight="360" Effect="{StaticResource GlassShadow}"
                                         SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextHintingMode="Fixed">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -433,6 +434,9 @@
                                                                         </Grid>
                                                                     </Border>
                                                                     <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                            <Setter TargetName="Row" Property="Background" Value="#30FFFFFF"/>
+                                                                        </Trigger>
                                                                         <Trigger Property="IsMouseOver" Value="True">
                                                                             <Setter TargetName="Row" Property="Background" Value="#1AFFFFFF"/>
                                                                         </Trigger>
@@ -468,6 +472,9 @@
                                                                         </Grid>
                                                                     </Border>
                                                                     <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                            <Setter TargetName="Row" Property="Background" Value="#30FFFFFF"/>
+                                                                        </Trigger>
                                                                         <Trigger Property="IsMouseOver" Value="True">
                                                                             <Setter TargetName="Row" Property="Background" Value="#1AFFFFFF"/>
                                                                         </Trigger>
