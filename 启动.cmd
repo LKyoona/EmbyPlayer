@@ -1,21 +1,33 @@
-@chcp 65001 >nul
 @echo off
-rem ============================================================
-rem  Emby Remote Player · 一键启动入口（仓库唯一入口文件）
-rem  双击运行：增量构建（无改动时约 2 秒）→ 启动应用。
-rem ============================================================
 setlocal
-cd /d "%~dp0"
+chcp 65001 >nul
+cd /d "%~dp0" || exit /b 1
+set "APP=artifacts\bin\EmbyRemotePlayer\release\EmbyRemotePlayer"
+set "PROJECT=src\EmbyRemotePlayer\EmbyRemotePlayer.csproj"
 
-echo [启动] 正在增量构建...
-dotnet build src\EmbyRemotePlayer\EmbyRemotePlayer.csproj -c Release --nologo -v q
-if errorlevel 1 goto :fail
+where dotnet >nul 2>&1
+if errorlevel 1 goto :no_sdk
+echo [启动] 正在检查更新，完成后自动打开播放器…
+dotnet build "%PROJECT%" -c Release --nologo -v q
+if errorlevel 1 goto :build_failed
+if not exist "%APP%.exe" goto :missing_output
 
-start "" "artifacts\bin\EmbyRemotePlayer\release\EmbyRemotePlayer.exe"
+:launch
+start "" "%APP%.exe"
+if errorlevel 1 goto :launch_failed
 exit /b 0
 
+:no_sdk
+echo [启动失败] 未找到 dotnet。请安装 .NET 8 SDK 后重试。
+goto :fail
+:build_failed
+echo [启动失败] 构建失败。请查看上面的错误；如提示文件被占用，请先退出播放器。
+goto :fail
+:missing_output
+echo [启动失败] 构建完成，但未找到播放器程序。
+goto :fail
+:launch_failed
+echo [启动失败] 无法打开播放器程序。
 :fail
-echo.
-echo [错误] 构建失败：请确认已安装 .NET 8 SDK，或检查网络连接。
 pause
 exit /b 1

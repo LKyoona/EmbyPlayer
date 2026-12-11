@@ -34,7 +34,8 @@
     <!-- Video Player Root Surface                                           -->
     <!-- =================================================================== -->
     <vlc:VideoView x:Name="VideoView" Background="Black">
-        <Grid Background="Transparent">
+        <Grid Background="Transparent" PreviewMouseLeftButtonDown="PlaybackSurface_MouseDown"
+              PreviewMouseLeftButtonUp="PlaybackSurface_MouseUp" LostMouseCapture="PlaybackSurface_LostMouseCapture">
 
             <!-- Apple TV Subtle Top Readability Vignette (hides with controls) -->
             <Grid IsHitTestVisible="False" VerticalAlignment="Top" Height="120" Style="{StaticResource PlaybackChromePanel}">
@@ -101,7 +102,7 @@
             <Grid x:Name="TitleBarPanel" Style="{StaticResource PlaybackChromePanel}" Height="54" VerticalAlignment="Top" Margin="24,12,24,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                 <!-- Left: Chevron Back Button + Title + Quality Badge -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center" Panel.ZIndex="2">
-                    <Button Style="{StaticResource AppleTvButton}" Width="40" Height="40"
+                    <Button ToolTipService.IsEnabled="False" x:Name="PlayerBackButton" Style="{StaticResource AppleTvButton}" Width="40" Height="40"
                             Command="{Binding CloseCommand}" ToolTip="返回媒体库（Esc）" AutomationProperties.Name="关闭播放器并返回媒体库">
                         <Path Stroke="White" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="{StaticResource PlayerChevronLeft}" Width="11" Height="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -118,15 +119,43 @@
                 <!-- Right: Window Controls -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True" Panel.ZIndex="2">
-                    <Button Style="{StaticResource PlayerWindowButton}" Command="{Binding MinimizeCommand}" ToolTip="最小化">
+                    <Button ToolTipService.IsEnabled="False" x:Name="PlayerMinimizeButton" Style="{StaticResource PlayerWindowButton}" Command="{Binding MinimizeCommand}" ToolTip="最小化">
                         <Path Stroke="#D8FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="{StaticResource PlayerWindowMinGlyph}" Width="12" Height="4" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Button>
-                    <Button x:Name="MaximizeRestoreButton" Style="{StaticResource PlayerWindowButton}" Command="{Binding ToggleFullscreenCommand}" ToolTip="全屏 / 还原（F）">
-                        <Path Stroke="#D8FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                              Data="{StaticResource PlayerWindowMaxGlyph}" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Button ToolTipService.IsEnabled="False" x:Name="MaximizeRestoreButton" Command="{Binding ToggleFullscreenCommand}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource PlayerWindowButton}">
+                                <Setter Property="ToolTip" Value="进入全屏（F / F11）"/>
+                                <Setter Property="AutomationProperties.Name" Value="进入全屏"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
+                                        <Setter Property="ToolTip" Value="退出全屏（Esc / F / F11）"/>
+                                        <Setter Property="AutomationProperties.Name" Value="退出全屏"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Viewbox Width="16" Height="16">
+                            <Grid Width="24" Height="24">
+                                <Path StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                    <Path.Style>
+                                        <Style TargetType="Path">
+                                            <Setter Property="Stroke" Value="White"/>
+                                            <Setter Property="Data" Value="{StaticResource PlayerFullscreenBrackets}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
+                                                    <Setter Property="Stroke" Value="#FF82D6D2"/>
+                                                    <Setter Property="Data" Value="{StaticResource PlayerExitFullscreenBrackets}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </Grid>
+                        </Viewbox>
                     </Button>
-                    <Button Style="{StaticResource PlayerCloseWindowButton}" Command="{Binding CloseCommand}" ToolTip="关闭">
+                    <Button ToolTipService.IsEnabled="False" x:Name="PlayerCloseButton" Style="{StaticResource PlayerCloseWindowButton}" Command="{Binding CloseCommand}" ToolTip="关闭">
                         <Path Stroke="#D8FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="{StaticResource PlayerWindowCloseGlyph}" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Button>
@@ -155,13 +184,13 @@
                             <TextBlock Text="剧集列表" Foreground="White" FontSize="20" FontWeight="Bold" Margin="0,3,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="PreviousEpisodeButton" Content="上一集" Style="{StaticResource TextActionButton}"
+                            <Button ToolTipService.IsEnabled="False" x:Name="PreviousEpisodeButton" Content="上一集" Style="{StaticResource TextActionButton}"
                                     Height="32" MinWidth="54" Padding="10,0" FontSize="12" Visibility="Collapsed"
                                     Click="PreviousEpisodeButton_Click"/>
-                            <Button x:Name="NextEpisodeButton" Content="下一集" Style="{StaticResource TextActionButton}"
+                            <Button ToolTipService.IsEnabled="False" x:Name="NextEpisodeButton" Content="下一集" Style="{StaticResource TextActionButton}"
                                     Height="32" MinWidth="54" Padding="10,0" FontSize="12" Visibility="Collapsed"
                                     Click="NextEpisodeButton_Click"/>
-                            <Button Style="{StaticResource AppleTvButton}" Width="34" Height="34"
+                            <Button ToolTipService.IsEnabled="False" Style="{StaticResource AppleTvButton}" Width="34" Height="34"
                                     Click="CloseEpisodePanelButton_Click" ToolTip="关闭面板">
                                 <Path Stroke="#D8FFFFFF" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                       Data="{StaticResource PlayerWindowCloseGlyph}" Width="11" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -173,7 +202,7 @@
                         <ItemsControl x:Name="EpisodeItemsControl">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Style="{StaticResource EpisodeItemButton}" Click="EpisodeItem_Click" Tag="{Binding Item}" Margin="0,1,4,1">
+                                    <Button ToolTipService.IsEnabled="False" Style="{StaticResource EpisodeItemButton}" Click="EpisodeItem_Click" Tag="{Binding Item}" Margin="0,1,4,1">
                                         <Grid>
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Number}" Foreground="#F3FFFFFF" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextHintingMode="Fixed"/>
@@ -220,9 +249,6 @@
 
                     <!-- Center Fluid Slider + Rail -->
                     <Grid Grid.Column="1" VerticalAlignment="Center" Height="32">
-                        <Grid x:Name="TimelineRailHost" Margin="0" IsHitTestVisible="False">
-                            <Border x:Name="BufferedProgressRail" Height="4" Width="0" CornerRadius="2" Background="#40FFFFFF" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                        </Grid>
                         <Slider x:Name="PositionSlider" Style="{StaticResource SeekSlider}" Minimum="0" Maximum="{Binding DurationSeconds}"
                                 Value="{Binding PositionSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                 Margin="0" VerticalAlignment="Center"
@@ -246,8 +272,7 @@
 
                     <!-- Total Duration / Remaining Time on Right -->
                     <TextBlock x:Name="TotalTimeText" Grid.Column="2" Text="{Binding TotalTimeText}"
-                               Foreground="#80FFFFFF" FontSize="12.5" FontWeight="Normal"
-                               VerticalAlignment="Center" Margin="16,0,28,0"
+                               Foreground="#BFFFFFFF" FontSize="12.5" VerticalAlignment="Center" Margin="16,0,28,0"
                                TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale"/>
                 </Grid>
 
@@ -264,7 +289,7 @@
                     <Border x:Name="LeftControlsGroup" Grid.Column="0" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Master Play / Pause -->
-                            <Button x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" Command="{Binding TogglePlaybackCommand}" ClickMode="Press"
+                            <Button ToolTipService.IsEnabled="False" x:Name="PlayPauseButton" Style="{StaticResource PlayButton}" Command="{Binding TogglePlaybackCommand}" ClickMode="Press"
                                     Width="44" Height="44" Margin="0,0,4,0" ToolTip="播放 / 暂停（空格）" AutomationProperties.Name="播放或暂停">
                                 <Grid Width="24" Height="24">
                                     <Viewbox x:Name="PlayPausePlayIcon" Width="19" Height="19" Stretch="Uniform"
@@ -281,7 +306,7 @@
                             </Button>
 
                             <!-- Seek Backward 10s -->
-                            <Button x:Name="SeekBackwardButton" Style="{StaticResource SeekStepButton}" Command="{Binding SeekBackwardCommand}"
+                            <Button ToolTipService.IsEnabled="False" x:Name="SeekBackwardButton" Style="{StaticResource SeekStepButton}" Command="{Binding SeekBackwardCommand}"
                                     Width="42" Height="42" Margin="0,0,2,0" ToolTip="后退 10 秒（← / J）" AutomationProperties.Name="后退十秒">
                                 <Grid Width="22" Height="22" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                     <Path Fill="White" Data="{StaticResource PlayerSeekBackArc}" Stretch="Uniform" Width="20" Height="20"/>
@@ -291,7 +316,7 @@
                             </Button>
 
                             <!-- Seek Forward 10s（后退图标的水平镜像） -->
-                            <Button x:Name="SeekForwardButton" Style="{StaticResource SeekStepButton}" Command="{Binding SeekForwardCommand}"
+                            <Button ToolTipService.IsEnabled="False" x:Name="SeekForwardButton" Style="{StaticResource SeekStepButton}" Command="{Binding SeekForwardCommand}"
                                     Width="42" Height="42" Margin="0,0,10,0" ToolTip="前进 10 秒（→ / L）" AutomationProperties.Name="前进十秒">
                                 <Grid Width="22" Height="22" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                     <Path Fill="White" Data="{StaticResource PlayerSeekBackArc}" Stretch="Uniform" Width="20" Height="20"
@@ -309,7 +334,7 @@
                                     VerticalAlignment="Center">
                               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <!-- Mute Speaker Button -->
-                            <Button x:Name="MuteButton" Style="{StaticResource IconButton}" Width="36" Height="34" Command="{Binding ToggleMuteCommand}" Margin="0,0,2,0"
+                            <Button ToolTipService.IsEnabled="False" x:Name="MuteButton" Style="{StaticResource IconButton}" Width="36" Height="34" Command="{Binding ToggleMuteCommand}" Margin="0,0,2,0"
                                     ToolTip="静音（M）" AutomationProperties.Name="静音（M）">
                                 <Viewbox Width="20" Height="20" Stretch="Uniform">
                                     <Grid Width="24" Height="24">
@@ -379,12 +404,12 @@
                                       PreviewMouseLeftButtonDown="SelectorComboBox_PreviewMouseLeftButtonDown" SelectionChanged="MediaVersionsComboBox_SelectionChanged"
                                       DropDownOpened="InteractivePopup_Opened" DropDownClosed="InteractivePopup_Closed"/>
                             <!-- 设置中心（YouTube 式 Hub）：聚合 倍速/音轨/字幕/版本 -->
-                            <Button x:Name="SettingsHubButton" Style="{StaticResource RightControlButton}" Click="SettingsHubButton_Click" Margin="3,0" ToolTip="播放设置" AutomationProperties.Name="播放设置">
+                            <Button ToolTipService.IsEnabled="False" x:Name="SettingsHubButton" Style="{StaticResource RightControlButton}" Click="SettingsHubButton_Click" Margin="3,0" ToolTip="播放设置" AutomationProperties.Name="播放设置">
                                 <Path Fill="White" Data="{StaticResource PlayerSettings}" Stretch="Uniform" Width="17" Height="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Button>
                             <Popup x:Name="SettingsHubPopup" PlacementTarget="{Binding ElementName=SettingsHubButton}" Placement="Top"
-                                   AllowsTransparency="True" Focusable="False" PopupAnimation="None" StaysOpen="False" VerticalOffset="10">
-                                <Border x:Name="HubSurface" Background="#F9131824" BorderBrush="#35FFFFFF" BorderThickness="1"
+                                   AllowsTransparency="True" Focusable="False" PopupAnimation="None" StaysOpen="False" VerticalOffset="10" Opened="SettingsHubPopup_Opened" Closed="SettingsHubPopup_Closed">
+                                <Border x:Name="HubSurface" PreviewKeyDown="Window_PreviewKeyDown" Background="#F9131824" BorderBrush="#35FFFFFF" BorderThickness="1"
                                         CornerRadius="14" Padding="4" MinWidth="280" MaxHeight="360" Effect="{StaticResource GlassShadow}"
                                         SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="Grayscale" TextOptions.TextHintingMode="Fixed">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -393,7 +418,7 @@
                                             <ItemsControl x:Name="HubRows">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="HubRow_Click" Tag="{Binding Kind}"
+                                                        <Button ToolTipService.IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="HubRow_Click" Tag="{Binding Kind}"
                                                                 Margin="2,1" Padding="12,10" Cursor="Hand" FocusVisualStyle="{x:Null}">
                                                             <Button.Template>
                                                                 <ControlTemplate TargetType="Button">
@@ -422,7 +447,7 @@
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
                                             <StackPanel x:Name="SubHeaderRow" Orientation="Horizontal" Visibility="Collapsed" Margin="4,10,4,6">
-                                                <Button Click="SubBack_Click" Width="30" Height="28" Cursor="Hand" FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" Padding="0">
+                                                <Button ToolTipService.IsEnabled="False" Click="SubBack_Click" Width="30" Height="28" Cursor="Hand" FocusVisualStyle="{x:Null}" Background="Transparent" BorderThickness="0" Padding="0">
                                                     <TextBlock Text="‹" Foreground="White" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                                 </Button>
                                                 <TextBlock x:Name="SubTitle" Margin="8,0,0,0" Foreground="#FF8C93A4" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -430,7 +455,7 @@
                                             <ItemsControl x:Name="SubOptions" Visibility="Collapsed">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="SubOption_Click" Tag="{Binding Index}"
+                                                        <Button ToolTipService.IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="SubOption_Click" Tag="{Binding Index}"
                                                                 Margin="2,1" Padding="12,10" Cursor="Hand" FocusVisualStyle="{x:Null}">
                                                             <Button.Template>
                                                                 <ControlTemplate TargetType="Button">
@@ -461,21 +486,41 @@
                                     </ScrollViewer>
                                 </Border>
                             </Popup>
-                            <Button x:Name="EpisodeButton" Style="{StaticResource RightControlButton}" Visibility="Collapsed" Click="EpisodeButton_Click" Margin="3,0" ToolTip="剧集列表" AutomationProperties.Name="打开剧集列表">
+                            <Button ToolTipService.IsEnabled="False" x:Name="EpisodeButton" Style="{StaticResource RightControlButton}" Visibility="Collapsed" Click="EpisodeButton_Click" Margin="3,0" ToolTip="剧集列表" AutomationProperties.Name="打开剧集列表">
                                 <Path Stroke="White" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="{StaticResource PlayerPlaylistLines}" Width="16" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Button>
-                            <Button x:Name="TranscodeButton" Content="转码" Style="{StaticResource RightControlButton}" Width="48" Visibility="Collapsed" Click="TranscodeButton_Click" Margin="3,0" ToolTip="切换转码模式" AutomationProperties.Name="切换转码模式"/>
-                            <Button x:Name="FullscreenButton" Style="{StaticResource RightControlButton}" Command="{Binding ToggleFullscreenCommand}" Margin="4,0,0,0" ToolTip="全屏（F / F11）" AutomationProperties.Name="切换全屏">
-                                <Grid Width="18" Height="18">
-                                    <Path Stroke="White" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Miter"
-                                          Data="{StaticResource PlayerFullscreenBrackets}" Stretch="Uniform">
-                                        <Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding IsFullscreen}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Path.Style>
-                                    </Path>
-                                    <Path Stroke="White" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Miter"
-                                          Data="{StaticResource PlayerExitFullscreenBrackets}" Stretch="Uniform">
-                                        <Path.Style><Style TargetType="Path"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsFullscreen}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Path.Style>
-                                    </Path>
-                                </Grid>
+                            <Button ToolTipService.IsEnabled="False" x:Name="TranscodeButton" Content="转码" Style="{StaticResource RightControlButton}" Width="48" Visibility="Collapsed" Click="TranscodeButton_Click" Margin="3,0" ToolTip="切换转码模式" AutomationProperties.Name="切换转码模式"/>
+                            <Button ToolTipService.IsEnabled="False" x:Name="FullscreenButton" Command="{Binding ToggleFullscreenCommand}" Margin="4,0,0,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource RightControlButton}">
+                                        <Setter Property="ToolTip" Value="进入全屏（F / F11）"/>
+                                        <Setter Property="AutomationProperties.Name" Value="进入全屏"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
+                                                <Setter Property="ToolTip" Value="退出全屏（Esc / F / F11）"/>
+                                                <Setter Property="AutomationProperties.Name" Value="退出全屏"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Viewbox Width="20" Height="20">
+                                    <Grid Width="24" Height="24">
+                                        <Path StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Stroke" Value="White"/>
+                                                    <Setter Property="Data" Value="{StaticResource PlayerFullscreenBrackets}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
+                                                            <Setter Property="Stroke" Value="#FF82D6D2"/>
+                                                            <Setter Property="Data" Value="{StaticResource PlayerExitFullscreenBrackets}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                    </Grid>
+                                </Viewbox>
                             </Button>
                         </StackPanel>
                     </Border>

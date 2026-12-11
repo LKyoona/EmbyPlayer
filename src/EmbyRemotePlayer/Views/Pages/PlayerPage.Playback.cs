@@ -123,6 +123,7 @@ public partial class PlayerPage
 
     private void StartMedia(Uri uri, PlaybackMethod method, long absoluteStartTicks)
     {
+        if (_closing) return;
         _mediaGeneration++;
         _playingObserved = false;
         _pauseRequested = _pauseAfterMediaStart;
@@ -280,19 +281,25 @@ public partial class PlayerPage
         }));
     }
 
+    private sealed record BufferUpdate(int Generation, float Percent);
+    private BufferUpdate? _pendingBufferUpdate;
+
     private void MediaPlayer_Buffering(object? sender, MediaPlayerBufferingEventArgs e)
     {
         var cache = float.IsFinite(e.Cache) ? Math.Clamp(e.Cache, 0f, 100f) : 0f;
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            if (_closing) return;
-            _bufferingPercent = cache;
-            UpdateBufferVisualization();
-            if (cache < 99.5f && (!_playingObserved || !_seekCommitInProgress))
-                ShowLoading("正在缓冲…", "网络波动，正在补充播放数据", cache);
-            else if (cache >= 99.5f && _playingObserved)
-                HideLoading();
-        }));
+        Interlocked.Exchange(ref _pendingBufferUpdate, new BufferUpdate(_mediaGeneration, cache));
+    }
+
+    private void ApplyPendingBufferUpdate()
+    {
+        var update = Interlocked.Exchange(ref _pendingBufferUpdate, null);
+        if (update is null || update.Generation != _mediaGeneration) return;
+        var cache = update.Percent;
+        _bufferingPercent = cache;
+        if (cache < 99.5f && (!_playingObserved || !_seekCommitInProgress))
+            ShowLoading("正在缓冲…", "正在补充播放数据", cache);
+        else if (cache >= 99.5f && _playingObserved)
+            HideLoading();
     }
 
     private void MediaPlayer_Playing(object? sender, EventArgs e)
@@ -303,11 +310,11 @@ public partial class PlayerPage
             if (_closing || generation != _mediaGeneration) return;
             var firstPlay = !_playingObserved;
             _playingObserved = true;
+            Interlocked.Exchange(ref _pendingBufferUpdate, null);
             _bufferingPercent = 100f;
             _startupTimer.Stop();
             SetPlayPauseVisual(isPlaying: !_pauseRequested);
             HideLoading();
-            UpdateBufferVisualization();
             if (!firstPlay) return;
 
             ApplyVolumeFromViewModel(_viewModel.Volume);
@@ -492,6 +499,7 @@ public partial class PlayerPage
 
             ShowLoading("正在定位播放故障…", "检查 Emby 清单与首个媒体分片");
             var diagnosis = await DiagnoseActiveMediaAsync();
+            if (_closing) return;
             if (diagnosis.Result.Success && !_probeRecoveryAttempted && _activeMediaUri is not null)
             {
                 // A successful probe can warm a cold Emby transcoder or refresh a just-created
@@ -620,7 +628,9 @@ public partial class PlayerPage
 
     private void UiTimer_Tick(object? sender, EventArgs e)
     {
-        if (_closing || _isSeeking) return;
+        if (_closing) return;
+        ApplyPendingBufferUpdate();
+        if (_isSeeking) return;
         if (_seekCommitInProgress)
         {
             // LibVLC resolves remote seeks asynchronously. Keep the UI anchored to the user's
@@ -636,7 +646,6 @@ public partial class PlayerPage
         if (total > 0)
             _viewModel.DurationSeconds = Math.Max(1, TimeSpan.FromTicks(total).TotalSeconds);
         _viewModel.PositionSeconds = TimeSpan.FromTicks(total > 0 ? Math.Min(current, total) : current).TotalSeconds;
-        UpdateBufferVisualization();
         UpdateNetworkTelemetry();
         UpdateMuteButton();
         UpdatePlaybackTimestampBubble();
@@ -654,7 +663,7 @@ public partial class PlayerPage
         _pauseRequested = willPause;
         _mediaPlayer.SetPause(willPause);
         if (showGesture) ShowPlaybackGesture(paused: willPause);
-        // The control glyph follows VLC Playing/Paused acknowledgement.
+        SetPlayPauseVisual(isPlaying: !willPause);
         _ = ReportProgressSafeAsync(willPause ? "Pause" : "Unpause");
     }
 
@@ -775,6 +784,7 @@ public partial class PlayerPage
                 try { await _api.StopActiveEncodingsAsync(); } catch { }
             }
 
+            if (_closing) return;
             _plan = newPlan;
             ResetPlanState(newPlan, position, preserveEpisodeContext: true);
             _selectedAudioStreamIndex = MatchStreamIndex(newPlan.MediaSource, "Audio", oldAudio, newPlan.MediaSource.DefaultAudioStreamIndex);
@@ -889,28 +899,6 @@ public partial class PlayerPage
             }
         };
         LoadingOverlay.BeginAnimation(OpacityProperty, animation);
-    }
-
-    private void UpdateBufferVisualization()
-    {
-        if (BufferedProgressRail is null || TimelineRailHost is null || TimelineRailHost.ActualWidth <= 0) return;
-        var total = GetTotalTicks();
-        if (total <= 0)
-        {
-            BufferedProgressRail.Width = 0;
-            BufferedProgressRail.Margin = new Thickness(0);
-            return;
-        }
-
-        var current = Math.Clamp(_lastPositionTicks, 0, total);
-        // LibVLC exposes the fill percentage of its network cache, not a fake "downloaded movie"
-        // percentage. Reflect that honestly as a small buffered-ahead region on the timeline.
-        var cacheRatio = Math.Clamp(_bufferingPercent / 100.0, 0.0, 1.0);
-        var aheadTicks = (long)(_activeNetworkCachingMilliseconds * TimeSpan.TicksPerMillisecond * cacheRatio);
-        var bufferedThrough = Math.Min(total, current + aheadTicks);
-        var railWidth = TimelineRailHost.ActualWidth;
-        BufferedProgressRail.Margin = new Thickness(railWidth * current / total, 0, 0, 0);
-        BufferedProgressRail.Width = railWidth * (bufferedThrough - current) / total;
     }
 
     private void ResetNetworkTelemetry()

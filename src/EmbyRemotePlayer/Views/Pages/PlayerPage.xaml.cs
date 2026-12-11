@@ -25,7 +25,7 @@ public partial class PlayerPage : UserControl
     public event EventHandler? Closed;
 
     private Window? OwnerWindow => Shell;
-    private bool _closeStarted;
+    private Task? _closeTask;
 
     // ── 拖动预览（Trickplay → 章节插图 → 纯时间 三级降级）──
     private TrickplayManifest? _trickplay;
@@ -273,6 +273,7 @@ public partial class PlayerPage : UserControl
         ShowLoading("正在准备播放…", "正在连接媒体服务器");
         try { StartCurrentPlan(_plan.ResumePositionTicks); }
         catch (Exception ex) { await HandlePlaybackFailureAsync("无法启动媒体流：" + ex.Message + " "); }
+        if (_closing) return;
 
         _uiTimer.Start();
         _reportTimer.Start();
@@ -333,19 +334,21 @@ public partial class PlayerPage : UserControl
         _ = LoadSeekPreviewsAsync(_plan.Item.Id);
     }
 
-    /// <summary>由壳窗口调用：退出播放页面。先停流上报，释放完成后触发 <see cref="Closed"/>。</summary>
-    public void Close()
+    public void Close() => _ = CloseAsync();
+
+    internal Task CloseAsync() => _closeTask ??= CloseCoreAsync();
+
+    private async Task CloseCoreAsync()
     {
-        if (_closeStarted) return;
-        _closeStarted = true;
         OnClosing();
-        _ = OnClosedAsync();
+        await OnClosedAsync();
     }
 
     private void OnClosing()
     {
         _lastPositionTicks = GetCurrentPositionTicks();
         _closing = true;
+        if (_isFullscreen) ExitTrueFullscreen();
         _episodeLoadCts?.Cancel();
         _startupTimer.Stop();
         _uiTimer.Stop();
@@ -356,20 +359,37 @@ public partial class PlayerPage : UserControl
         _tileCache.Clear();
         _tileBlack.Clear();
         _chapterImageCache.Clear();
+        CloseSettingsHub();
+        CloseSelectorPopups();
         _viewModel.Dispose();
-        SavePreferredVolume();
+        if (_media is not null)
+        {
+            try { SavePreferredVolume(); }
+            catch (Exception ex) { LogService.Warning("Unable to save playback volume during close.", ex); }
+        }
         _cachedInput?.Cancel();
-        _mediaPlayer.Stop();
+        if (_media is not null) _mediaPlayer.Stop();
     }
 
     private async Task OnClosedAsync()
     {
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await _api.ReportPlaybackStoppedAsync(new PlaybackReport(_plan.Item.Id, _plan.MediaSource.Id ?? _plan.Item.Id, _plan.PlaySessionId,
-                _lastPositionTicks, false, _viewModel.IsMuted, _viewModel.IsMuted ? 0 : _lastAudibleVolume, _method), timeout.Token);
-            if (_method == PlaybackMethod.Transcode) await _api.StopActiveEncodingsAsync(timeout.Token);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            if (_media is not null)
+            {
+                try
+                {
+                    await _api.ReportPlaybackStoppedAsync(new PlaybackReport(_plan.Item.Id, _plan.MediaSource.Id ?? _plan.Item.Id, _plan.PlaySessionId,
+                        _lastPositionTicks, false, _viewModel.IsMuted, _viewModel.IsMuted ? 0 : _lastAudibleVolume, _method), timeout.Token);
+                }
+                catch (Exception ex) { LogService.Warning("Playback stop report failed.", ex); }
+            }
+            if (_method == PlaybackMethod.Transcode)
+            {
+                using var encodingTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await _api.StopActiveEncodingsAsync(encodingTimeout.Token);
+            }
         }
         catch { }
         finally

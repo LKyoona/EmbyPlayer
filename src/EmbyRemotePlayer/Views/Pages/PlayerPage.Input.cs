@@ -21,6 +21,65 @@ public partial class PlayerPage
         ShowPlaybackChrome();
     }
 
+    private bool _routedPlaybackPress;
+    private Point _routedPlaybackOrigin;
+
+    private void PlaybackSurface_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _routedPlaybackPress = false;
+        if (_closing || !_playingObserved || _isSeeking || e.Handled || IsPlaybackControlEvent(e.OriginalSource)) return;
+        if (sender is not UIElement surface || !surface.CaptureMouse()) return;
+
+        // WPF receives clicks on the transparent overlay, including the spaces between controls.
+        // Own this press through release so the HWND polling fallback cannot toggle it again.
+        _routedPlaybackPress = true;
+        _routedPlaybackOrigin = e.GetPosition(this);
+        _videoClickCandidate = false;
+        _lastLeftButtonDown = true;
+        e.Handled = true;
+    }
+
+    private void PlaybackSurface_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_routedPlaybackPress) return;
+        _routedPlaybackPress = false;
+        _lastLeftButtonDown = false;
+        _videoClickCandidate = false;
+        if (sender is not UIElement surface) return;
+        if (surface.IsMouseCaptured) surface.ReleaseMouseCapture();
+        var hit = surface.InputHitTest(e.GetPosition(surface));
+        if (_closing || _isSeeking || hit is null || IsPlaybackControlEvent(hit)) return;
+
+        var delta = e.GetPosition(this) - _routedPlaybackOrigin;
+        if (delta.LengthSquared > 100) return;
+        e.Handled = true;
+        TogglePlayback(showGesture: true);
+        ShowPlaybackChrome();
+    }
+
+    private void PlaybackSurface_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (!_routedPlaybackPress || !ReferenceEquals(sender, e.OriginalSource)) return;
+        _routedPlaybackPress = false;
+        _videoClickCandidate = false;
+        _lastLeftButtonDown = (GetAsyncKeyState(VkLeftButton) & 0x8000) != 0;
+    }
+
+    private bool IsPlaybackControlEvent(object? target)
+    {
+        if (SettingsHubPopup.IsOpen || IsAnySelectorPopupOpen()) return true;
+        if (Mouse.Captured is ButtonBase or Thumb or Slider or ComboBox) return true;
+        for (var source = target as DependencyObject; source is not null;)
+        {
+            // Routed events already identify the actual target, including templated glyphs.
+            // Do not re-hit-test them against physical pixels or neighbouring control bounds.
+            if (source is ButtonBase or Slider or ComboBox || ReferenceEquals(source, EpisodePanel)) return true;
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source);
+        }
+        return false;
+    }
+
     private void CursorTimer_Tick(object? sender, EventArgs e)
     {
         if (_closing || !IsVisible || !GetCursorPos(out var point)) return;
@@ -36,10 +95,12 @@ public partial class PlayerPage
 
         var inside = local.X >= 0 && local.Y >= 0 && local.X <= ActualWidth && local.Y <= ActualHeight;
         if (inside && moved) ShowPlaybackChrome();
+        if (!moved && !leftDown && !_lastLeftButtonDown && !_isSeeking) return;
 
         // The OS cursor poll is only a preview/visibility fallback. It never writes Slider.Value;
         // WPF Track/Thumb remains the single owner of seek geometry so the thumb cannot "fly".
-        var overSeek = TryGetSeekPointer(point, out var seekPoint);
+        System.Windows.Point seekPoint = default;
+        var overSeek = ControlsPanel.IsHitTestVisible && TryGetSeekPointer(point, out seekPoint);
         if (_isSeeking && ControlsPanel.Opacity > 0.05)
         {
             // During an active drag the timestamp follows the OS cursor horizontally even when the
@@ -64,6 +125,12 @@ public partial class PlayerPage
             // alternately overwriting the preview bubble and causing visible jitter.
             SeekPreviewBubble.Visibility = Visibility.Collapsed;
             SeekPreviewPointer.Visibility = Visibility.Collapsed;
+        }
+
+        if (_routedPlaybackPress)
+        {
+            _lastLeftButtonDown = leftDown;
+            return;
         }
 
         // Toggle playback anywhere inside the visible VideoView picture surface, including areas
@@ -139,12 +206,21 @@ public partial class PlayerPage
 
     private bool IsScreenPointOverInteractiveChrome(NativePoint screenPoint)
     {
+        if (SettingsHubPopup.IsOpen || IsAnySelectorPopupOpen()) return true;
         if (EpisodePanel.Visibility == Visibility.Visible && IsScreenPointOverElement(EpisodePanel, screenPoint)) return true;
-        if (ControlsPanel.Opacity > 0.08
-            && (IsScreenPointOverElement(PositionSlider, screenPoint, 4)
-                || IsScreenPointOverElement(ControlsPanel, screenPoint, 4))) return true;
-        if (TitleBarPanel.Opacity > 0.08 && IsScreenPointOverElement(TitleBarPanel, screenPoint, 4)) return true;
-        return AudioTracksComboBox.IsDropDownOpen || SubtitleTracksComboBox.IsDropDownOpen || SpeedComboBox.IsDropDownOpen || MediaVersionsComboBox.IsDropDownOpen;
+
+        // Panel bounds include transparent gaps, timestamps and decorative text. Reserve
+        // only actual controls so blank space remains part of the playback surface.
+        if (ControlsPanel.IsHitTestVisible &&
+            (GetPlayerButtonAtScreenPoint(screenPoint, padding: 0) is not null
+                || GetSelectorAtScreenPoint(screenPoint, padding: 0) is not null
+                || IsScreenPointOverElement(VolumeSlider, screenPoint))) return true;
+
+        return TitleBarPanel.IsHitTestVisible &&
+            (IsScreenPointOverElement(PlayerBackButton, screenPoint)
+                || IsScreenPointOverElement(PlayerMinimizeButton, screenPoint)
+                || IsScreenPointOverElement(MaximizeRestoreButton, screenPoint)
+                || IsScreenPointOverElement(PlayerCloseButton, screenPoint));
     }
 
     private static bool IsScreenPointOverElement(FrameworkElement element, NativePoint point, double padding = 0)
@@ -197,10 +273,10 @@ public partial class PlayerPage
         // user never needs a spare click to revive the player.
         if (TryReleaseStuckMouseCapture() && GetCursorPos(out var revive))
         {
-            e.Handled = true;
             var selector = GetSelectorAtScreenPoint(revive);
             if (selector is not null)
             {
+                e.Handled = true;
                 if (EpisodePanel.Visibility == Visibility.Visible) SetEpisodePanelOpen(false);
                 selector.SetCurrentValue(ComboBox.IsDropDownOpenProperty, true);
                 ShowPlaybackChrome();
@@ -210,6 +286,7 @@ public partial class PlayerPage
             var button = GetPlayerButtonAtScreenPoint(revive);
             if (button is not null)
             {
+                e.Handled = true;
                 Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => RaisePlayerButtonClick(button)));
                 return;
             }
@@ -293,25 +370,29 @@ public partial class PlayerPage
         return true;
     }
 
-    private ComboBox? GetSelectorAtScreenPoint(NativePoint point)
+    private ComboBox? GetSelectorAtScreenPoint(NativePoint point, double padding = 2)
     {
         foreach (var combo in new[] { AudioTracksComboBox, SubtitleTracksComboBox, SpeedComboBox, MediaVersionsComboBox })
         {
-            if (combo.Visibility == Visibility.Visible && combo.IsEnabled && IsScreenPointOverElement(combo, point, 2))
+            if (combo.Visibility == Visibility.Visible && combo.IsEnabled && IsScreenPointOverElement(combo, point, padding))
                 return combo;
         }
         return null;
     }
 
-    private Button? GetPlayerButtonAtScreenPoint(NativePoint point)
+    private Button? GetPlayerButtonAtScreenPoint(NativePoint point, double padding = 2)
     {
+        if (TitleBarPanel.IsHitTestVisible && IsScreenPointOverElement(PlayerBackButton, point, padding))
+            return PlayerBackButton;
+
+        if (!ControlsPanel.IsHitTestVisible) return null;
         foreach (var button in new Button[]
                  {
                      PlayPauseButton, SeekBackwardButton, SeekForwardButton, MuteButton,
-                     EpisodeButton, TranscodeButton, FullscreenButton
+                     SettingsHubButton, EpisodeButton, TranscodeButton, FullscreenButton
                  })
         {
-            if (button.Visibility == Visibility.Visible && button.IsEnabled && IsScreenPointOverElement(button, point, 2))
+            if (button.Visibility == Visibility.Visible && button.IsEnabled && IsScreenPointOverElement(button, point, padding))
                 return button;
         }
         return null;
@@ -350,11 +431,11 @@ public partial class PlayerPage
         {
             // Keep WPF's native mouse capture intact. Releasing it here causes ComboBox to treat
             // the popup as dismissed immediately on some Windows/WPF versions.
-            AnimateSelectorPopup(combo);
+            AlignSelectorPopup(combo);
         }
     }
 
-    private static void AnimateSelectorPopup(ComboBox combo)
+    private static void AlignSelectorPopup(ComboBox combo)
     {
         try
         {
@@ -373,53 +454,6 @@ public partial class PlayerPage
             surface.BeginAnimation(UIElement.OpacityProperty, null);
             surface.Opacity = 1;
 
-            // 组合动画：自底向上滑入 + 96%→100% 缩放 + 渐显（150ms，Cubic 缓动）
-            var group = surface.RenderTransform as TransformGroup;
-            if (group is null || group.Children.Count != 2 || group.Children[0] is not ScaleTransform)
-            {
-                group = new TransformGroup { Children = { new ScaleTransform(), new TranslateTransform() } };
-                surface.RenderTransform = group;
-                surface.RenderTransformOrigin = new Point(0.5, 1);
-            }
-            var scale = (ScaleTransform)group.Children[0];
-            var translate = (TranslateTransform)group.Children[1];
-
-            scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, null);
-            scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, null);
-            scale.ScaleX = 0.96; scale.ScaleY = 0.96;
-            translate.BeginAnimation(TranslateTransform.YProperty, null);
-            translate.Y = 0;
-
-            var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var slide = new DoubleAnimation
-            {
-                From = 10,
-                To = 0,
-                Duration = TimeSpan.FromMilliseconds(150),
-                EasingFunction = easing,
-                FillBehavior = FillBehavior.Stop
-            };
-            var grow = new DoubleAnimation
-            {
-                From = 0.96,
-                To = 1,
-                Duration = TimeSpan.FromMilliseconds(150),
-                EasingFunction = easing,
-                FillBehavior = FillBehavior.Stop
-            };
-            var fade = new DoubleAnimation
-            {
-                From = 0.7,
-                To = 1,
-                Duration = TimeSpan.FromMilliseconds(130),
-                EasingFunction = easing,
-                FillBehavior = FillBehavior.Stop
-            };
-
-            translate.BeginAnimation(TranslateTransform.YProperty, slide, HandoffBehavior.SnapshotAndReplace);
-            scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty, grow, HandoffBehavior.SnapshotAndReplace);
-            scale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty, grow, HandoffBehavior.SnapshotAndReplace);
-            surface.BeginAnimation(UIElement.OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
         }
         catch
         {
@@ -466,7 +500,7 @@ public partial class PlayerPage
         if (owner.WindowState != WindowState.Normal)
             owner.WindowState = WindowState.Normal;
 
-        WindowChrome.SetWindowChrome(owner, FullscreenChrome);
+        WindowChrome.SetWindowChrome(owner, CreateFullscreenChrome());
         owner.ResizeMode = ResizeMode.NoResize;
         owner.Topmost = true;
         _isFullscreen = true;
@@ -522,7 +556,9 @@ public partial class PlayerPage
     private static bool NativeRectEquals(NativeRect a, NativeRect b) =>
         a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
 
-    private static readonly WindowChrome FullscreenChrome = new()
+    // WindowChrome is dispatcher-affine. Construct it here on the owner UI thread,
+    // rather than during PlayerPage type initialization.
+    private static WindowChrome CreateFullscreenChrome() => new()
     {
         CaptionHeight = 0,
         ResizeBorderThickness = new Thickness(0),
@@ -535,7 +571,19 @@ public partial class PlayerPage
 
     internal void HandlePlaybackKey(KeyEventArgs e)
     {
-        if (_closing) return;
+        if (_closing || e.Handled) return;
+        // Space and M are player shortcuts, not commands for the last focused button.
+        if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Space or Key.M)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat)
+            {
+                if (e.Key == Key.Space) _viewModel.TogglePlaybackCommand.Execute(null);
+                else _viewModel.ToggleMuteCommand.Execute(null);
+                ShowPlaybackChrome();
+            }
+            return;
+        }
         // Keep selector navigation predictable: when a popup is open, its arrows/Enter belong to
         // the menu. Escape closes the menu before it is allowed to affect fullscreen/panels.
         if (IsAnySelectorPopupOpen())
@@ -551,7 +599,11 @@ public partial class PlayerPage
 
         if (e.Key == Key.Escape)
         {
-            if (EpisodePanel.Visibility == Visibility.Visible)
+            e.Handled = true;
+            if (e.IsRepeat) return;
+            if (SettingsHubPopup.IsOpen)
+                CloseSettingsHub();
+            else if (EpisodePanel.Visibility == Visibility.Visible)
             {
                 SetEpisodePanelOpen(false);
                 e.Handled = true;
@@ -559,6 +611,11 @@ public partial class PlayerPage
             else if (_isFullscreen)
             {
                 ToggleFullscreen();
+                e.Handled = true;
+            }
+            else
+            {
+                Shell?.ClosePlayer();
                 e.Handled = true;
             }
             if (e.Handled) ShowPlaybackChrome();
@@ -576,12 +633,6 @@ public partial class PlayerPage
         var modifiers = Keyboard.Modifiers;
         var shift = (modifiers & ModifierKeys.Shift) != 0;
         if ((modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return;
-
-        // Tab-focused controls should retain their standard keyboard interaction.
-        if (!shift && VolumeSlider.IsKeyboardFocusWithin && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)
-            return;
-        if (!shift && Keyboard.FocusedElement is Button && e.Key == Key.Space)
-            return;
 
         // YouTube-style speed stepping uses Shift+, / Shift+. (< / >).
         if (shift && e.Key == Key.OemComma)
@@ -618,8 +669,7 @@ public partial class PlayerPage
         {
             switch (e.Key)
             {
-                // Netflix: Space/Enter. YouTube additionally standardizes K.
-                case Key.Space:
+                // Enter and K also toggle playback outside selector menus.
                 case Key.Return:
                 case Key.K:
                     if (!e.IsRepeat) _viewModel.TogglePlaybackCommand.Execute(null);
@@ -646,19 +696,14 @@ public partial class PlayerPage
                     _viewModel.Volume = Math.Max(0, _viewModel.Volume - 5);
                     e.Handled = true;
                     break;
-                case Key.M:
-                    if (!e.IsRepeat) _viewModel.ToggleMuteCommand.Execute(null);
-                    e.Handled = true;
-                    break;
-
                 case Key.F:
                 case Key.F11:
-                    ToggleFullscreen();
+                    if (!e.IsRepeat) ToggleFullscreen();
                     e.Handled = true;
                     break;
 
                 case Key.C:
-                    ToggleSubtitlesFromKeyboard();
+                    if (!e.IsRepeat) ToggleSubtitlesFromKeyboard();
                     e.Handled = true;
                     break;
 

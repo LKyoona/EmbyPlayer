@@ -12,6 +12,8 @@ internal sealed class HttpRangeCache(HttpClient client, Uri uri, IReadOnlyDictio
     private long _lastReadBlock = -1;
     private long _networkBytes;
     private long _cacheHits;
+    private (long Start, long End)[] _cachedRanges = [];
+    public (long Start, long End)[] CachedRanges => Volatile.Read(ref _cachedRanges);
     public long Length { get; private set; }
     public long NetworkBytes => Interlocked.Read(ref _networkBytes);
     public long CacheHits => Interlocked.Read(ref _cacheHits);
@@ -80,6 +82,15 @@ internal sealed class HttpRangeCache(HttpClient client, Uri uri, IReadOnlyDictio
             _lru.RemoveFirst();
         }
         _blocks.Add(start, (bytes, _lru.AddLast(start)));
+        var ranges = new List<(long Start, long End)>();
+        foreach (var (offset, block) in _blocks.OrderBy(entry => entry.Key))
+        {
+            var end = offset + block.Data.Length;
+            if (ranges.Count > 0 && ranges[^1].End == offset)
+                ranges[^1] = (ranges[^1].Start, end);
+            else ranges.Add((offset, end));
+        }
+        Volatile.Write(ref _cachedRanges, ranges.ToArray());
         return bytes;
     }
 }

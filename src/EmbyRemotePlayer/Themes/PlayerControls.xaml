@@ -30,9 +30,6 @@
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Hit" Property="Background" Value="#25FFFFFF"/>
-                        </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Hit" Property="BorderBrush" Value="#80FFFFFF"/>
                         </Trigger>
@@ -124,7 +121,6 @@
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="#24FFFFFF"/></Trigger>
                         <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.55"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -133,9 +129,7 @@
     </Style>
 
     <Style x:Key="PlayerCloseWindowButton" TargetType="Button" BasedOn="{StaticResource PlayerWindowButton}">
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FFFF453A"/></Trigger>
-        </Style.Triggers>
+
     </Style>
 
     <!-- Apple TV Fluid Timeline Styles -->
@@ -524,7 +518,7 @@
                 <DataTrigger.ExitActions>
                     <BeginStoryboard HandoffBehavior="SnapshotAndReplace">
                         <Storyboard>
-                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2" EasingFunction="{StaticResource CardEase}"/>
+                            <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.06"/>
                         </Storyboard>
                     </BeginStoryboard>
                 </DataTrigger.ExitActions>

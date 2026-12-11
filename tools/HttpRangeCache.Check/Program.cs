@@ -25,10 +25,12 @@ Check((await cache.ReadAsync(1, 2, default)).SequenceEqual(new byte[] { 1, 2 }) 
     "backward seek hits cache without a request");
 Check((await cache.ReadAsync(8, 4, default)).SequenceEqual(new byte[] { 8, 9, 10, 11 }) && handler.Requests.Count == 3,
     "cold seek fetches exactly one missing block");
+Check(cache.CachedRanges.SequenceEqual([(0L, 4L), (8L, 12L)]), "cache map shows holes and removes evicted ranges");
 await cache.ReadAsync(0, 4, default);
 Check(handler.Requests.Count == 3, "LRU protects recently revisited block");
 await cache.ReadAsync(4, 4, default);
 Check(handler.Requests.Count == 4 && cache.NetworkBytes == 16, "LRU evicts oldest; network bytes exclude hits");
+Check(cache.CachedRanges.SequenceEqual([(0L, 8L)]), "cache map merges adjacent blocks");
 Check((await cache.ReadAsync(12, 4, default)).SequenceEqual(new byte[] { 12 }) && handler.Requests[^1] == (12L, 12L), "EOF range clamped");
 Check((await cache.ReadAsync(13, 1, default)).Count == 0 && handler.Requests.Count == 5, "no request past EOF");
 Check(handler.ConditionalRequests == 4, "subsequent requests carry If-Range");

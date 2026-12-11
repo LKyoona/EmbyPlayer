@@ -26,6 +26,10 @@ public partial class MainWindow : Window
     private ServerProfile? _activeProfile;
     private PlayerPage? _playerPage;
     private bool _openingPlayer;
+    private CancellationTokenSource? _playerOpenCts;
+    private bool _restoreBrowseMaximized;
+    private bool _shellClosing;
+    private bool _windowCloseReady;
     private bool _loaded;
     private CancellationTokenSource? _busyDelayCts;
     private CancellationTokenSource? _viewportImageCts;
@@ -287,6 +291,7 @@ public partial class MainWindow : Window
     private void ReplaceApi(EmbyApiClient? api)
     {
         var old = _api;
+        if (!ReferenceEquals(old, api)) _playerOpenCts?.Cancel();
         var oldImages = _images;
         if (old is not null) old.MetadataUpdated -= Api_MetadataUpdated;
         _api = api;
@@ -652,7 +657,7 @@ public partial class MainWindow : Window
     public async Task StartPlaybackAsync(EmbyItem item, string? sourceId = null, CancellationToken token = default)
     {
         var api = _api;
-        if (api is null || _openingPlayer) return;
+        if (api is null || _openingPlayer || _shellClosing) return;
 
         if (_playerPage is not null)
         {
@@ -661,12 +666,15 @@ public partial class MainWindow : Window
         }
 
         _openingPlayer = true;
+        using var open = CancellationTokenSource.CreateLinkedTokenSource(token);
+        _playerOpenCts = open;
         try
         {
-            await OpenPlayerAsync(api, item, sourceId, token);
+            await OpenPlayerAsync(api, item, sourceId, open.Token);
         }
         finally
         {
+            _playerOpenCts = null;
             _openingPlayer = false;
         }
     }
@@ -705,6 +713,11 @@ public partial class MainWindow : Window
         }
 
         var player = await PlayerPage.CreateAsync(api, plan, _settings, SaveSettings, token);
+        if (token.IsCancellationRequested || _shellClosing || !ReferenceEquals(api, _api))
+        {
+            player.Close();
+            return;
+        }
 
         // 播放期间主页面退后台：停掉 Hero 轮播计时器、挂起视口图片会话，
         // 不让看不见的页面和播放抢带宽；关闭时在 PlayerPage_Closed 里恢复。
@@ -714,8 +727,21 @@ public partial class MainWindow : Window
         player.Shell = this;
         _playerPage = player;
         player.Closed += PlayerPage_Closed;
+        PreparePlaybackWindow();
         PlayerHost.Children.Add(player);
         EnsurePlayerOverlayVisible();
+    }
+
+    private void PreparePlaybackWindow()
+    {
+        _restoreBrowseMaximized = WindowState == WindowState.Maximized;
+        if (_restoreBrowseMaximized) WindowState = WindowState.Normal;
+    }
+
+    private void RestoreBrowseWindow()
+    {
+        if (_restoreBrowseMaximized && !_shellClosing) WindowState = WindowState.Maximized;
+        _restoreBrowseMaximized = false;
     }
 
     private void EnsurePlayerOverlayVisible()
@@ -773,6 +799,8 @@ public partial class MainWindow : Window
         PlayerHost.Visibility = Visibility.Collapsed;
         TopBar.Visibility = Visibility.Visible;
         AppArea.Visibility = Visibility.Visible;
+        RestoreBrowseWindow();
+        if (_shellClosing) return;
         BeginViewportImageSession();
         HomePageView.OnShown();
 
@@ -969,11 +997,32 @@ public partial class MainWindow : Window
         RequestLogin(_activeProfile, "已退出，请重新登录。");
     }
 
-    private void Window_Closing(object? sender, CancelEventArgs e)
+    private async void Window_Closing(object? sender, CancelEventArgs e)
     {
+        if (_windowCloseReady) return;
+        if (_shellClosing)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        _shellClosing = true;
         HomePageView.OnWindowClosing();
         CancelCurrentOperation();
-        ClosePlayer();
+        _playerOpenCts?.Cancel();
+        if (_playerPage is { } player)
+        {
+            e.Cancel = true;
+            try { await player.CloseAsync(); }
+            catch (Exception ex) { LogService.Warning("Player cleanup during window close failed.", ex); }
+            ReplaceApi(null);
+            _windowCloseReady = true;
+            // Closing may complete synchronously; leave the current Closing event first.
+            _ = Dispatcher.BeginInvoke(new Action(Close));
+            return;
+        }
+
         ReplaceApi(null);
+        _windowCloseReady = true;
     }
 }

@@ -46,6 +46,15 @@ public partial class PlayerPage
     private void PositionThumb_DragCompleted(object sender, DragCompletedEventArgs e)
     {
         if (!_thumbSeekDrag || !_isSeeking) return;
+        if (e.Canceled)
+        {
+            _thumbSeekDrag = false;
+            _isSeeking = false;
+            _viewModel.EndInteraction();
+            HideSeekPreview();
+            UiTimer_Tick(null, EventArgs.Empty);
+            return;
+        }
         _seekDragTargetTicks = SecondsToTicks(PositionSlider.Value);
         FinishSeekInteraction();
     }
@@ -135,7 +144,9 @@ public partial class PlayerPage
         }
     }
 
-    private void PositionSlider_MouseLeave(object sender, MouseEventArgs e)
+    private void PositionSlider_MouseLeave(object sender, MouseEventArgs e) => HideSeekPreview();
+
+    private void HideSeekPreview()
     {
         if (_isSeeking) return;
         SeekPreviewBubble.Visibility = Visibility.Collapsed;

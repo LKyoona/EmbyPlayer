@@ -55,24 +55,37 @@ public partial class PlayerPage
         _saveSettings();
     }
 
+    private bool _volumeInteraction;
+
     private void VolumeSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        _viewModel.BeginInteraction();
+        if (!_volumeInteraction)
+        {
+            _volumeInteraction = true;
+            _viewModel.BeginInteraction();
+        }
         ShowPlaybackChrome();
     }
 
     private async void VolumeSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        EndVolumeInteraction();
         SavePreferredVolume();
-        await ReportProgressSafeAsync("VolumeChange");
-        _viewModel.EndInteraction();
         ShowPlaybackChrome();
+        await ReportProgressSafeAsync("VolumeChange");
     }
 
     private void VolumeSlider_LostMouseCapture(object sender, MouseEventArgs e)
     {
-        _viewModel.EndInteraction();
+        EndVolumeInteraction();
         ShowPlaybackChrome();
+    }
+
+    private void EndVolumeInteraction()
+    {
+        if (!_volumeInteraction) return;
+        _volumeInteraction = false;
+        _viewModel.EndInteraction();
     }
 
     private void VolumeSlider_PreviewMouseWheel(object sender, MouseWheelEventArgs e)

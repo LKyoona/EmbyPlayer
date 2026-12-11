@@ -29,7 +29,6 @@ public partial class PlayerPage
         SetEpisodePanelOpen(false);
         BuildHub();
         SettingsHubPopup.IsOpen = true;
-        _viewModel.BeginInteraction();
         ShowPlaybackChrome();
 
         // 右对齐锚定：面板右缘对齐入口按钮右缘
@@ -48,8 +47,11 @@ public partial class PlayerPage
     {
         if (!SettingsHubPopup.IsOpen) return;
         SettingsHubPopup.IsOpen = false;
-        _viewModel.EndInteraction();
     }
+
+    private void SettingsHubPopup_Opened(object? sender, EventArgs e) => _viewModel.BeginInteraction();
+
+    private void SettingsHubPopup_Closed(object? sender, EventArgs e) => _viewModel.EndInteraction();
 
     private void BuildHub()
     {

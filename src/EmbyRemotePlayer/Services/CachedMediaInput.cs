@@ -19,6 +19,8 @@ internal sealed class CachedMediaInput : MediaInput
     private volatile bool _readFailed;
     public bool ReadFailed => _readFailed;
     public long NetworkBytes => _cache.NetworkBytes;
+    public long Length => _cache.Length;
+    public (long Start, long End)[] CachedRanges => _cache.CachedRanges;
     public long CacheHits => _cache.CacheHits;
 
     public CachedMediaInput(Uri uri, IReadOnlyDictionary<string, string>? headers)
